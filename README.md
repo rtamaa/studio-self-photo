@@ -1,17 +1,154 @@
-# studio_self_photo
+\# Studio Self-Photo
 
-A new Flutter project.
 
-## Getting Started
 
-This project is a starting point for a Flutter application.
+\*\*Studio Self-Photo\*\* adalah aplikasi pemesanan studio foto berbasis mobile yang memudahkan pelanggan dalam memilih paket, menentukan jadwal, serta melakukan reservasi secara online.
 
-A few resources to get you started if this is your first Flutter project:
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Project ini mengintegrasikan aplikasi Flutter dengan layanan backend, database, dan dashboard admin untuk mengelola proses pemesanan hingga verifikasi pembayaran.
+
+
+
+\## Fitur Utama
+
+
+
+\- \*\*Autentikasi Pengguna\*\* — Registrasi, login, dan pengelolaan profil.
+
+\- \*\*Reservasi Studio\*\* — Pemilihan paket foto, ruangan, tanggal, dan jadwal.
+
+\- \*\*Riwayat Booking\*\* — Melihat detail serta status pemesanan.
+
+\- \*\*Pembayaran Manual\*\* — Informasi transfer bank dan konfirmasi melalui WhatsApp.
+
+\- \*\*Verifikasi Pembayaran\*\* — Admin dapat menyetujui atau menolak pembayaran.
+
+\- \*\*Dashboard Admin\*\* — Pengelolaan pengguna, paket, ruangan, booking, dan pembayaran.
+
+
+
+\## Teknologi
+
+
+
+| Komponen | Teknologi |
+
+|---|---|
+
+| Mobile | Flutter \& Dart |
+
+| Backend API | Go, Rust, Python (FastAPI) |
+
+| Admin Panel | Laravel \& Filament |
+
+| Database | MariaDB |
+
+| Infrastruktur | Docker \& Docker Compose |
+
+
+
+\## Struktur Project
+
+
+
+```text
+
+studio-self-photo/
+
+├── mobile/               # Aplikasi Flutter
+
+├── backend/
+
+│   ├── go/               # Backend API utama
+
+│   ├── rust/             # Layanan Rust
+
+│   └── fastapi/          # Layanan Python
+
+├── laravel-admin/        # Dashboard admin
+
+├── nginx/                # Konfigurasi web server
+
+├── php/                  # Konfigurasi PHP
+
+└── compose.yaml          # Konfigurasi Docker Compose
+
+```
+
+
+
+\## Menjalankan Project
+
+
+
+\*\*Persyaratan:\*\* Flutter SDK, Docker Desktop, dan Git.
+
+
+
+Clone repository:
+
+
+
+```bash
+
+git clone https://github.com/rtamaa/studio-self-photo.git
+
+cd studio-self-photo
+
+```
+
+
+
+Menjalankan aplikasi Flutter:
+
+
+
+```bash
+
+cd mobile
+
+flutter pub get
+
+flutter run
+
+```
+
+
+
+Layanan backend dan admin memerlukan konfigurasi environment serta database sebelum dijalankan menggunakan Docker Compose.
+
+
+
+\## Status Pengembangan
+
+
+
+\*\*In Development\*\*
+
+
+
+Fitur reservasi, pembayaran transfer manual, verifikasi admin, dan sinkronisasi status pemesanan telah diimplementasikan serta diuji secara lokal. Pengembangan dan penyempurnaan sistem masih berlanjut.
+
+
+
+\## Developer
+
+
+
+\*\*Septiara Pratama\*\*  
+
+Teknik Informatika — Universitas Esa Unggul
+
+
+
+GitHub: \[@rtamaa](https://github.com/rtamaa)
+
+
+
+\---
+
+
+
+\*Developed for academic and learning purposes.\*
+
