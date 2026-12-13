@@ -1,0 +1,22 @@
+﻿services:
+  php:
+    volumes: !override
+      - type: volume
+        source: laravel_fast
+        target: /var/www/html
+
+  nginx:
+    volumes: !override
+      - type: volume
+        source: laravel_fast
+        target: /var/www/html
+        read_only: true
+      - type: bind
+        source: ./nginx/default.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+
+volumes:
+  laravel_fast:
+    external: true
+    name: studio-self-photo-laravel-fast

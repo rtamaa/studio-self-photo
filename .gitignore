@@ -1,0 +1,246 @@
+
+# ==========================================
+# STUDIO SELF-PHOTO
+# GITIGNORE CONFIGURATION
+# ==========================================
+
+
+# ==========================================
+# 1. MISCELLANEOUS
+# ==========================================
+
+/backups/
+*.class
+*.log
+*.pyc
+*.swp
+*.bak
+*.tmp
+*.temp
+
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+
+# ==========================================
+# 2. INTELLIJ / ANDROID STUDIO / VS CODE
+# ==========================================
+
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# VS Code settings boleh disimpan di Git
+# .vscode/
+
+
+# ==========================================
+# 3. FLUTTER / DART / PUB
+# ==========================================
+
+**/doc/api/
+**/ios/Flutter/.last_build_id
+
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+
+/build/
+/coverage/
+
+.widget_preview/
+
+# Symbolication
+app.*.symbols
+
+# Obfuscation
+app.*.map.json
+
+
+# ==========================================
+# 4. ANDROID
+# ==========================================
+
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+**/android/local.properties
+*.jks
+*.keystore
+
+
+# ==========================================
+# 5. ENVIRONMENT & SECRET FILES
+# ==========================================
+
+.env
+**/.env
+.env.*
+**/.env.*
+
+# File contoh environment tetap boleh masuk Git
+!.env.example
+!**/.env.example
+
+# Private key dan sertifikat rahasia
+*.pem
+*.key
+*.p12
+*.pfx
+
+
+# ==========================================
+# 6. DATABASE & BACKUP
+# ==========================================
+
+backups/
+*.sql
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+*.zip
+*.tar
+*.tar.gz
+
+# File konfigurasi / migrasi sementara
+grant_payment_settings.sql
+payment_settings_setup/
+
+
+# ==========================================
+# 7. GO BACKEND
+# ==========================================
+
+# Binary hasil kompilasi
+*.exe
+*.test
+
+# File hasil build Go
+backend/go/backend-go
+backend/go/backend-go.exe
+
+# Folder temporary Go
+backend/go/tmp/
+
+
+# ==========================================
+# 8. RUST BACKEND
+# ==========================================
+
+# Rust build output
+backend/rust/target/
+
+# Rust debugging files
+*.pdb
+
+# PENTING:
+# Cargo.toml dan Cargo.lock tetap disimpan Git
+# backend/rust/src/ tetap disimpan Git
+
+
+# ==========================================
+# 9. PYTHON / FASTAPI
+# ==========================================
+
+__pycache__/
+*.py[cod]
+
+.venv/
+venv/
+env/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+*.egg-info/
+dist/
+
+
+# ==========================================
+# 10. LARAVEL / PHP / FILAMENT
+# ==========================================
+
+laravel-admin/vendor/
+laravel-admin/node_modules/
+
+laravel-admin/bootstrap/cache/*.php
+
+laravel-admin/storage/logs/
+laravel-admin/storage/framework/cache/
+laravel-admin/storage/framework/sessions/
+laravel-admin/storage/framework/views/
+
+# PHPUnit / PHPStorm
+.phpunit.result.cache
+.phpunit.cache/
+
+# Laravel development temporary files
+laravel-admin/storage/*.key
+
+
+# ==========================================
+# 11. DOCKER
+# ==========================================
+
+# Docker environment dan local override
+docker-compose.override.yml
+compose.override.yml
+
+# Docker temporary files
+*.pid
+
+# PENTING:
+# Dockerfile tetap disimpan Git
+# compose.yaml tetap disimpan Git
+# docker-compose.fast.yml tetap disimpan Git
+# docker-compose.apis.yml tetap disimpan Git
+
+
+# ==========================================
+# 12. OPERATING SYSTEM
+# ==========================================
+
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.Spotlight-V100/
+.Trashes/
+
+
+# ==========================================
+# 13. OPTIONAL LOCAL TEST FILES
+# ==========================================
+
+*.cache
+*.orig
+*.rej
+
+# Temporary files hasil pengujian lokal
+*.sqlite-journal
+
+# ==========================================
+# ADDITIONAL GIT SAFETY RULES
+# ==========================================
+
+# Semua folder hasil build Rust
+**/target/
+
+# Cookie dan sesi lokal
+cookie.txt
+**/cookie.txt
+
+# File debugging PHP
+laravel-admin/public/info.php

@@ -1,0 +1,1405 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
+
+import '../../services/api_config.dart';
+import '../../services/session_storage.dart';
+import 'public_home_screen.dart';
+
+import '../../theme/app_theme.dart';
+import '../../widgets/home_banner.dart';
+import '../../widgets/package_card.dart';
+import '../../widgets/booking_steps_section.dart';
+
+import '../booking/booking_screen.dart';
+import '../booking/booking_guide_screen.dart';
+import '../booking/package_detail_screen.dart';
+import '../booking/booking_history_screen.dart';
+import '../profile/customer_profile_screen.dart';
+import '../profile/feedback_screen.dart';
+import '../profile/feedback_result_screen.dart';
+import '../review/review_success_screen.dart';
+import '../review/review_already_submitted_screen.dart';
+import '../../widgets/customer_bottom_navigation.dart';
+
+class CustomerHomeScreen extends StatefulWidget {
+  final String? fullName;
+
+  const CustomerHomeScreen({
+    super.key,
+    this.fullName,
+  });
+
+  @override
+  State<CustomerHomeScreen> createState() =>
+      _CustomerHomeScreenState();
+}
+
+class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
+  final int _selectedIndex = 0;
+
+  // Status review simulasi selama aplikasi berjalan (belum ke server).
+  static final Set<String> _submittedReviewBookings = <String>{};
+
+  // =========================================
+  // DATA FORM REVIEW & KRITIK SARAN
+  // =========================================
+  final TextEditingController _reviewController =
+  TextEditingController();
+
+  final TextEditingController _feedbackController =
+  TextEditingController();
+
+  int _reviewRating = 5;
+
+  String _selectedDemoBooking = 'SS-261024-012';
+
+  final Map<String, String> _demoBookings = {
+    'SS-261024-012':
+    'Silver · 24 Okt 2026 · 11.00–11.20',
+  };
+
+  // =========================================
+  // KEY UNTUK SCROLL KE PAKET FOTO
+  // =========================================
+  final GlobalKey _packagesKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+
+    final name = widget.fullName?.trim() ?? '';
+    if (name.isNotEmpty) {
+      CustomerNavigationSession.fullName = name;
+    }
+  }
+
+  @override
+  void dispose() {
+    _reviewController.dispose();
+    _feedbackController.dispose();
+    super.dispose();
+  }
+
+  // =========================================
+  // INFORMASI PELANGGAN
+  // =========================================
+  String get _customerName {
+    final name = widget.fullName?.trim() ?? '';
+
+    return name.isEmpty ? CustomerNavigationSession.fullName : name;
+  }
+
+  String get _customerInitials {
+    final words = _customerName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList();
+
+    if (words.isEmpty) {
+      return 'P';
+    }
+
+    if (words.length == 1) {
+      return words.first[0].toUpperCase();
+    }
+
+    return (
+        words.first[0] +
+            words.last[0]
+    ).toUpperCase();
+  }
+
+  // =========================================
+  // NAVIGASI BOOKING
+  // =========================================
+  // =========================================
+  // LOGOUT PELANGGAN
+  // =========================================
+  Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Keluar dari akun?'),
+        content: const Text(
+          'Kamu perlu login kembali untuk mengakses akun pelanggan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      final token = await SessionStorage.getToken();
+      if (token != null && token.isNotEmpty) {
+        // Coba cabut sesi di server sebelum menghapus token lokal.
+        await http.post(
+          Uri.parse(ApiConfig.logout),
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+          },
+        ).timeout(const Duration(seconds: 10));
+      }
+    } catch (_) {
+      // Server tidak tersedia: tetap izinkan logout secara lokal.
+    }
+
+    try {
+      await SessionStorage.clearToken();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal menghapus sesi login. Coba lagi.'),
+        ),
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const PublicHomeScreen()),
+          (route) => false,
+    );
+  }
+
+  void _openBooking() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const BookingScreen(),
+      ),
+    );
+  }
+
+  // =========================================
+  // NAVIGASI RIWAYAT BOOKING
+  // =========================================
+  void _openBookingHistory() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const BookingHistoryScreen(),
+      ),
+    );
+  }
+
+  // =========================================
+  // NAVIGASI PROFIL PELANGGAN
+  // =========================================
+  void _openCustomerProfile() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CustomerProfileScreen(
+          fullName: _customerName,
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // NAVIGASI DETAIL PAKET
+  // PELANGGAN SUDAH LOGIN
+  // =========================================
+  void _openPackageDetail(String packageName) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PackageDetailScreen(
+          packageName: packageName,
+
+          // PENTING:
+          // Pelanggan sudah login sehingga
+          // bisa langsung memilih jadwal foto.
+          isPublicVisitor: false,
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // NAVIGASI PANDUAN BOOKING
+  // =========================================
+  void _openBookingGuide() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const BookingGuideScreen(),
+      ),
+    );
+  }
+
+  // =========================================
+  // NAVIGASI HALAMAN KRITIK & SARAN
+  // =========================================
+  void _openFeedbackPage() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FeedbackScreen(
+          customerName: _customerName,
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // SCROLL MENUJU PAKET FOTO
+  // =========================================
+  void _scrollToPackages() {
+    final targetContext = _packagesKey.currentContext;
+
+    if (targetContext == null) {
+      return;
+    }
+
+    Scrollable.ensureVisible(
+      targetContext,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeInOut,
+      alignment: 0.05,
+    );
+  }
+
+  // =========================================
+  // BOTTOM NAVIGATION
+  // =========================================
+  void _onNavigationTapped(int index) {
+    if (index == 0) {
+      return;
+    }
+
+    if (index == 1) {
+      // Navigasi tab mengganti halaman aktif.
+      // Tombol CTA Booking di Beranda tetap memakai _openBooking().
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const BookingScreen(),
+        ),
+      );
+      return;
+    }
+
+    if (index == 2) {
+      _openBookingHistory();
+      return;
+    }
+
+    if (index == 3) {
+      _openCustomerProfile();
+    }
+  }
+
+  // =========================================
+  // KIRIM REVIEW - SIMULASI FRONTEND
+  // =========================================
+  void _sendReview() {
+    // Cek lebih dulu: percobaan review kedua tidak boleh menimpa review lama.
+    if (_submittedReviewBookings.contains(_selectedDemoBooking)) {
+      FocusScope.of(context).unfocus();
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReviewAlreadySubmittedScreen(
+            bookingCode: _selectedDemoBooking,
+            packageName: 'Silver',
+            bookingDetail: '${_demoBookings[_selectedDemoBooking] ?? ''} · Sesi selesai',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final review = _reviewController.text.trim();
+
+    if (review.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tulis pengalaman sesi fotomu terlebih dahulu.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (review.length < 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Review minimal 10 karakter, ya.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+
+    // Hanya simulasi lokal: tandai booking setelah review lolos validasi.
+    _submittedReviewBookings.add(_selectedDemoBooking);
+
+    // Tampilkan hasil review sesuai Figma.
+    // Ini masih simulasi frontend, belum tersimpan di server.
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReviewSuccessScreen(
+          bookingCode: _selectedDemoBooking,
+          packageName: 'Silver',
+          bookingDetail: _demoBookings[_selectedDemoBooking] ?? '',
+          rating: _reviewRating,
+          reviewText: review,
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // KIRIM KRITIK & SARAN - SIMULASI
+  // =========================================
+  void _sendFeedback() {
+    final feedback = _feedbackController.text.trim();
+
+    if (feedback.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tulis kritik atau saran terlebih dahulu.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => FeedbackResultScreen(
+          customerName: _customerName,
+          message: feedback,
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // TOMBOL PINK
+  // =========================================
+  Widget _pinkButton({
+    required String label,
+    required VoidCallback onPressed,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      height: 47,
+      child: FilledButton(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppColors.primary,
+          foregroundColor: AppColors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // KARTU REVIEW PELANGGAN CONTOH
+  // =========================================
+  Widget _testimonialCard({
+    required String review,
+    required String name,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(17),
+      margin: const EdgeInsets.only(bottom: 13),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '★★★★★',
+            style: TextStyle(
+              fontSize: 20,
+              letterSpacing: 2,
+              color: AppColors.primary,
+            ),
+          ),
+
+          const SizedBox(height: 9),
+
+          Text(
+            review,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.black,
+              height: 1.5,
+            ),
+          ),
+
+          const SizedBox(height: 11),
+
+          Text(
+            '$name · Contoh ulasan disetujui',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.black,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // REVIEW PENGGUNA - KARTU PINK
+  // =========================================
+  Widget _buildTestimonialsSection() {
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFFF5BDD3),
+      padding: const EdgeInsets.fromLTRB(
+        20,
+        27,
+        20,
+        27,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Review Pengguna',
+            style: TextStyle(
+              fontSize: 23,
+              fontWeight: FontWeight.bold,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          _testimonialCard(
+            review:
+            'Bisa foto santai tanpa canggung. '
+                'Hasilnya jadi kenangan manis!',
+            name: 'Alya R.',
+          ),
+
+          _testimonialCard(
+            review:
+            'Booking mudah, waktunya jelas. '
+                'Seru buat foto bareng sahabat.',
+            name: 'Dimas P.',
+          ),
+
+          const Text(
+            'Ulasan di atas adalah contoh tampilan frontend.',
+            style: TextStyle(
+              fontSize: 10,
+              color: AppColors.black,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // FORM REVIEW PENGGUNA
+  // =========================================
+  Widget _buildReviewForm() {
+    return Container(
+      width: double.infinity,
+      color: AppColors.white,
+      padding: const EdgeInsets.fromLTRB(
+        20,
+        30,
+        20,
+        25,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Review Pengguna',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          const Text(
+            'Satu review untuk setiap booking '
+                'yang memenuhi syarat.',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.gray,
+              height: 1.5,
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          const Text(
+            'Pilih booking selesai',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 9),
+
+          // =================================
+          // DROPDOWN BOOKING SIMULASI
+          // =================================
+          DropdownButtonFormField<String>(
+            initialValue: _selectedDemoBooking,
+            isExpanded: true,
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: AppColors.white,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.border,
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.border,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+            items: _demoBookings.entries.map((entry) {
+              return DropdownMenuItem<String>(
+                value: entry.key,
+                // Satu blok teks agar tidak terjadi RenderFlex overflow.
+                // Dua baris informasi dan gaya teks tetap dipertahankan.
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${entry.key} · Silver\n',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.black,
+                        ),
+                      ),
+                      TextSpan(
+                        text: entry.value,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.gray,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value == null) return;
+
+              setState(() {
+                _selectedDemoBooking = value;
+              });
+            },
+          ),
+
+          const SizedBox(height: 9),
+
+          const Text(
+            'Contoh booking selesai, bukan data akun asli.',
+            style: TextStyle(
+              fontSize: 10,
+              color: AppColors.gray,
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          const Text(
+            'Nilai pengalamanmu',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 10),
+
+          // =================================
+          // PILIH RATING 1 - 5
+          // =================================
+          Row(
+            children: List.generate(5, (index) {
+              final starNumber = index + 1;
+
+              return Padding(
+                padding: const EdgeInsets.only(right: 9),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    setState(() {
+                      _reviewRating = starNumber;
+                    });
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(
+                      starNumber <= _reviewRating
+                          ? Icons.star
+                          : Icons.star_border,
+                      color: AppColors.primary,
+                      size: 30,
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+
+          const SizedBox(height: 8),
+
+          Text(
+            '$_reviewRating dari 5 · '
+                '${_reviewRating == 5 ? 'Sangat puas' : 'Rating pilihanmu'}',
+            style: const TextStyle(
+              fontSize: 11,
+              color: AppColors.gray,
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          const Text(
+            'Review kamu',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 9),
+
+          TextField(
+            controller: _reviewController,
+            maxLines: 3,
+            minLines: 3,
+            textCapitalization:
+            TextCapitalization.sentences,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.black,
+            ),
+            decoration: InputDecoration(
+              hintText: 'Tulis pengalaman sesi fotomu...',
+              hintStyle: const TextStyle(
+                fontSize: 11,
+                color: AppColors.gray,
+              ),
+              filled: true,
+              fillColor: AppColors.white,
+              contentPadding: const EdgeInsets.all(12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.border,
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.border,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 13),
+
+          _pinkButton(
+            label: 'Kirim Review',
+            onPressed: _sendReview,
+          ),
+
+          const SizedBox(height: 12),
+
+          const Text(
+            'Review yang dikirim nantinya '
+                'menunggu moderasi admin.',
+            style: TextStyle(
+              fontSize: 11,
+              color: AppColors.gray,
+            ),
+          ),
+
+          const SizedBox(height: 11),
+
+          const Text(
+            'SIMULASI FRONTEND · Belum tersimpan.',
+            style: TextStyle(
+              fontSize: 10,
+              color: AppColors.gray,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // FORM KRITIK & SARAN
+  // =========================================
+  Widget _buildFeedbackSection() {
+    return Container(
+      width: double.infinity,
+      color: AppColors.white,
+      padding: const EdgeInsets.fromLTRB(
+        20,
+        28,
+        20,
+        32,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Kritik & Saran',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          const Text(
+            'Bantu kami membuat pengalaman '
+                'fotomu lebih baik.',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.gray,
+            ),
+          ),
+
+          const SizedBox(height: 17),
+
+          const Text(
+            'Pesan kamu',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 9),
+
+          TextField(
+            controller: _feedbackController,
+            maxLines: 4,
+            minLines: 4,
+            textCapitalization:
+            TextCapitalization.sentences,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.black,
+            ),
+            decoration: InputDecoration(
+              hintText: 'Tulis kritik atau saran di sini...',
+              hintStyle: const TextStyle(
+                fontSize: 11,
+                color: AppColors.gray,
+              ),
+              filled: true,
+              fillColor: AppColors.white,
+              contentPadding: const EdgeInsets.all(12),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.border,
+                ),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.border,
+                ),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          _pinkButton(
+            label: 'Kirim',
+            onPressed: _sendFeedback,
+          ),
+
+          const SizedBox(height: 14),
+
+          const Text(
+            'Jangan sertakan password atau '
+                'informasi pembayaran pribadi.',
+            style: TextStyle(
+              fontSize: 10,
+              color: AppColors.gray,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // BANNER HITAM
+  // =========================================
+  Widget _buildBlackBanner() {
+    return Container(
+      width: double.infinity,
+      color: const Color(0xFF101010),
+      padding: const EdgeInsets.fromLTRB(
+        23,
+        34,
+        23,
+        34,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Senyum terbaikmu\n'
+                'layak diabadikan.',
+            style: TextStyle(
+              fontSize: 26,
+              height: 1.35,
+              fontWeight: FontWeight.bold,
+              color: AppColors.white,
+            ),
+          ),
+
+          const SizedBox(height: 15),
+
+          const Text(
+            'Pilih paketmu dan buat momenmu sendiri.',
+            style: TextStyle(
+              fontSize: 12,
+              color: Color(0xFFF1C5D6),
+            ),
+          ),
+
+          const SizedBox(height: 20),
+
+          _pinkButton(
+            label: 'Pilih Paket Foto',
+            onPressed: _scrollToPackages,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // FOOTER STUDIO
+  // =========================================
+  Widget _buildFooter() {
+    return Container(
+      width: double.infinity,
+      color: AppColors.lightPink,
+      padding: const EdgeInsets.fromLTRB(
+        20,
+        24,
+        20,
+        25,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(
+                Icons.camera_alt_outlined,
+                size: 23,
+                color: AppColors.black,
+              ),
+              SizedBox(width: 9),
+              Text(
+                'Studio Self-Photo',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.black,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 14),
+
+          const Text(
+            'Abadikan senyum terbaikmu!',
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.black,
+            ),
+          ),
+
+          const SizedBox(height: 15),
+
+          // =================================
+          // MENU FOOTER
+          // =================================
+          Wrap(
+            spacing: 7,
+            runSpacing: 9,
+            children: [
+              InkWell(
+                onTap: _scrollToPackages,
+                child: const Text(
+                  'Paket Foto',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.black,
+                  ),
+                ),
+              ),
+
+              const Text(
+                '·',
+                style: TextStyle(
+                  color: AppColors.gray,
+                ),
+              ),
+
+              InkWell(
+                onTap: _openBookingGuide,
+                child: const Text(
+                  'Panduan Booking',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.black,
+                  ),
+                ),
+              ),
+
+              const Text(
+                '·',
+                style: TextStyle(
+                  color: AppColors.gray,
+                ),
+              ),
+
+              InkWell(
+                onTap: _openFeedbackPage,
+                child: const Text(
+                  'Kritik & Saran',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.black,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 18),
+
+          const Divider(
+            color: Color(0xFFE7B5CB),
+          ),
+
+          const SizedBox(height: 12),
+
+          const Text(
+            '© 2026 Studio Self-Photo',
+            style: TextStyle(
+              fontSize: 10,
+              color: AppColors.gray,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // HEADER BERANDA
+  // =========================================
+  Widget _buildHomeHeader() {
+    return Container(
+      width: double.infinity,
+      color: AppColors.white,
+      padding: const EdgeInsets.fromLTRB(
+        18,
+        14,
+        18,
+        14,
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.camera_alt_outlined,
+            color: AppColors.primary,
+            size: 25,
+          ),
+
+          const SizedBox(width: 8),
+
+          const Text(
+            'Studio\nSelf-Photo',
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.1,
+              fontWeight: FontWeight.bold,
+              color: AppColors.black,
+            ),
+          ),
+
+          const Spacer(),
+
+          Flexible(
+            child: Text(
+              'Hai, $_customerName!',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.black,
+              ),
+            ),
+          ),
+
+          const SizedBox(width: 10),
+
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: AppColors.lightPink,
+              shape: BoxShape.circle,
+            ),
+            child: Text(
+              _customerInitials,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: AppColors.black,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: _logout,
+            tooltip: 'Keluar dari akun',
+            icon: const Icon(
+              Icons.logout_rounded,
+              color: AppColors.primary,
+              size: 22,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // TAMPILAN UTAMA BERANDA PELANGGAN
+  // =========================================
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.white,
+
+      // =====================================
+      // BODY BERANDA
+      // =====================================
+      body: SafeArea(
+        child: Column(
+          children: [
+            // HEADER TETAP DI ATAS
+            _buildHomeHeader(),
+
+            // GARIS PINK SESUAI FIGMA
+            Container(
+              width: double.infinity,
+              height: 6,
+              color: const Color(0xFFF5BDD3),
+            ),
+
+            // KONTEN SCROLL
+            Expanded(
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                ScrollViewKeyboardDismissBehavior.onDrag,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // =================================
+                    // BANNER UTAMA
+                    // =================================
+                    HomeBanner(
+                      onBookingPressed: _openBooking,
+                    ),
+
+                    // =================================
+                    // AREA PAKET FOTO
+                    // =================================
+                    Container(
+                      key: _packagesKey,
+                      width: double.infinity,
+                      color: AppColors.lightPink,
+                      padding: const EdgeInsets.fromLTRB(
+                        20,
+                        28,
+                        20,
+                        32,
+                      ),
+                      child: Column(
+                        crossAxisAlignment:
+                        CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            mainAxisAlignment:
+                            MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Paket Foto',
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.black,
+                                ),
+                              ),
+                              Icon(
+                                Icons.auto_awesome_outlined,
+                                color: AppColors.primary,
+                                size: 24,
+                              ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 14),
+
+                          const Text(
+                            'Pilih waktu dan hasil foto '
+                                'yang pas untukmu.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.gray,
+                            ),
+                          ),
+
+                          const SizedBox(height: 18),
+
+                          // =================================
+                          // SILVER
+                          // =================================
+                          PackageCard(
+                            name: 'Silver',
+                            price: 'Rp150.000',
+                            duration: '20 menit',
+                            features: const [
+                              '5 hasil edit terbaik',
+                            ],
+                            onDetailPressed: () {
+                              _openPackageDetail('Silver');
+                            },
+                            onBookingPressed: _openBooking,
+                          ),
+
+                          // =================================
+                          // GOLD
+                          // =================================
+                          PackageCard(
+                            name: 'Gold',
+                            price: 'Rp250.000',
+                            duration: '40 menit',
+                            features: const [
+                              '10 hasil edit terbaik',
+                              '1 frame foto',
+                            ],
+                            onDetailPressed: () {
+                              _openPackageDetail('Gold');
+                            },
+                            onBookingPressed: _openBooking,
+                          ),
+
+                          // =================================
+                          // PLATINUM
+                          // =================================
+                          PackageCard(
+                            name: 'Platinum',
+                            price: 'Rp350.000',
+                            duration: '60 menit',
+                            features: const [
+                              '15 hasil edit terbaik',
+                              '1 album foto',
+                              '2 frame foto',
+                            ],
+                            onDetailPressed: () {
+                              _openPackageDetail('Platinum');
+                            },
+                            onBookingPressed: _openBooking,
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // =================================
+                    // CARA MUDAH BOOKING
+                    // =================================
+                    BookingStepsSection(
+                      onGuidePressed: _openBookingGuide,
+                    ),
+
+                    // =================================
+                    // REVIEW PENGGUNA - KARTU PINK
+                    // =================================
+                    _buildTestimonialsSection(),
+
+                    // =================================
+                    // FORM REVIEW PENGGUNA
+                    // =================================
+                    _buildReviewForm(),
+
+                    // =================================
+                    // FORM KRITIK & SARAN
+                    // =================================
+                    _buildFeedbackSection(),
+
+                    // =================================
+                    // BANNER HITAM
+                    // =================================
+                    _buildBlackBanner(),
+
+                    // =================================
+                    // FOOTER
+                    // =================================
+                    _buildFooter(),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+
+      // =====================================
+      // BOTTOM NAVIGATION PUTIH
+      // =====================================
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppColors.white,
+          border: Border(
+            top: BorderSide(
+              color: AppColors.border,
+              width: 1,
+            ),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: NavigationBar(
+            backgroundColor: AppColors.white,
+            indicatorColor: AppColors.lightPink,
+            selectedIndex: _selectedIndex,
+            onDestinationSelected: _onNavigationTapped,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home),
+                label: 'Beranda',
+              ),
+              NavigationDestination(
+                icon: Icon(
+                  Icons.calendar_month_outlined,
+                ),
+                selectedIcon: Icon(
+                  Icons.calendar_month,
+                ),
+                label: 'Booking',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.history),
+                selectedIcon: Icon(Icons.history),
+                label: 'Riwayat',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.person_outline),
+                selectedIcon: Icon(Icons.person),
+                label: 'Profil',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
