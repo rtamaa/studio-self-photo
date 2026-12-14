@@ -1,3 +1,4 @@
+
 <?php
 
 use Illuminate\Support\Facades\Route;
@@ -6,6 +7,7 @@ use App\Http\Controllers\Api\BookingController;
 use App\Http\Controllers\Api\PackageController;
 use App\Http\Controllers\Api\ReviewController;
 use App\Http\Controllers\Api\FeedbackController;
+use App\Http\Controllers\Api\PaymentSettingController;
 
 /*
 |--------------------------------------------------------------------------
@@ -21,6 +23,9 @@ Route::post('/register', [AuthController::class, 'register']);
 Route::get('/packages', [PackageController::class, 'index']);
 Route::get('/packages/{id}', [PackageController::class, 'show']);
 Route::get('/packages/{id}/available-slots', [PackageController::class, 'availableSlots']);
+
+// PAYMENT SETTINGS (Public - pembayaran manual)
+Route::get('/payment-settings', [PaymentSettingController::class, 'index']);
 
 
 /*
@@ -91,12 +96,13 @@ Route::middleware('auth:sanctum')->group(function () {
 | CUSTOMER BOOKING VIA GO SESSION
 |--------------------------------------------------------------------------
 | Menggunakan token login dari Go API.
-| Route Sanctum dan admin yang lama tetap dipertahankan.
+| Route Go dipertahankan sementara hingga migrasi selesai.
 */
 
 Route::middleware('auth.go')
     ->prefix('go')
     ->group(function () {
+
         Route::get('/bookings', [BookingController::class, 'index']);
 
         Route::post('/bookings', [BookingController::class, 'store']);
