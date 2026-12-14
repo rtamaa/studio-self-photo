@@ -39,14 +39,36 @@ class CreatedPhotoBooking {
     required this.grossAmount,
   });
 
+  // ==========================================
+  // KONVERSI ANGKA DARI RESPONS LARAVEL
+  // ==========================================
+
+  static int _toInt(dynamic value) {
+    if (value is num) {
+      return value.toInt();
+    }
+
+    if (value is String) {
+      return num.tryParse(value.trim())?.toInt() ?? 0;
+    }
+
+    return 0;
+  }
+
+  // ==========================================
+  // PARSING DATA BOOKING
+  // ==========================================
+
   factory CreatedPhotoBooking.fromJson(
       Map<String, dynamic> json,
       ) {
     return CreatedPhotoBooking(
-      id: (json['id'] as num).toInt(),
-      packageId: (json['package_id'] as num).toInt(),
-      roomId: (json['room_id'] as num).toInt(),
-      date: json['date']?.toString() ?? '',
+      id: _toInt(json['id']),
+      packageId: _toInt(json['package_id']),
+      roomId: _toInt(json['room_id']),
+      date: json['date']?.toString() ??
+          json['booking_date']?.toString() ??
+          '',
       startTime: json['start_time']?.toString() ?? '',
       endTime: json['end_time']?.toString() ?? '',
       bookingStatus:
@@ -54,10 +76,13 @@ class CreatedPhotoBooking {
       specialRequest:
       json['special_request']?.toString() ?? '',
       orderId: json['order_id']?.toString() ?? '',
-      grossAmount:
-      (json['gross_amount'] as num?)?.toInt() ?? 0,
+      grossAmount: _toInt(json['gross_amount']),
     );
   }
+
+  // ==========================================
+  // FORMAT NOMINAL PEMBAYARAN
+  // ==========================================
 
   String get formattedGrossAmount {
     final formatted = grossAmount.toString().replaceAllMapped(
@@ -95,6 +120,12 @@ class CreateBookingResult {
 class BookingCreateService {
   BookingCreateService._();
 
+  static const Duration _timeout = Duration(seconds: 20);
+
+  // ==========================================
+  // MEMBUAT BOOKING BARU
+  // ==========================================
+
   static Future<CreateBookingResult> createBooking({
     required int packageId,
     required String date,
@@ -102,13 +133,13 @@ class BookingCreateService {
     required String specialRequest,
   }) async {
     // ========================================
-    // 1. AMBIL TOKEN LOGIN
+    // 1. AMBIL TOKEN LOGIN DARI PERANGKAT
     // ========================================
 
-    String? token;
+    String? storedToken;
 
     try {
-      token = await SessionStorage.getToken();
+      storedToken = await SessionStorage.getToken();
     } catch (_) {
       return const CreateBookingResult(
         success: false,
@@ -118,10 +149,12 @@ class BookingCreateService {
     }
 
     // ========================================
-    // 2. VALIDASI TOKEN LARAVEL SANCTUM
+    // 2. PERIKSA APAKAH TOKEN TERSEDIA
     // ========================================
 
-    if (token == null || token.trim().isEmpty) {
+    final token = storedToken?.trim() ?? '';
+
+    if (token.isEmpty) {
       return const CreateBookingResult(
         success: false,
         message:
@@ -131,17 +164,13 @@ class BookingCreateService {
       );
     }
 
-    final validToken = RegExp(r'^\d+\|[a-fA-F0-9]{40}$');
-
-    if (!validToken.hasMatch(token)) {
-      return const CreateBookingResult(
-        success: false,
-        message:
-        'Format token Laravel tidak valid. '
-            'Silakan login kembali.',
-        statusCode: 401,
-      );
-    }
+    // Tidak memeriksa panjang atau pola token.
+    //
+    // Token dikirim ke Laravel sebagai Bearer Token.
+    // Middleware auth:sanctum di Laravel yang akan
+    // memeriksa apakah token benar-benar valid.
+    //
+    // Jangan menampilkan token pada debugPrint/log.
 
     // ========================================
     // 3. SIAPKAN DATA BOOKING
@@ -169,7 +198,7 @@ class BookingCreateService {
         },
         body: requestBody,
       )
-          .timeout(const Duration(seconds: 20));
+          .timeout(_timeout);
 
       // ======================================
       // 5. BACA RESPONS JSON
@@ -183,8 +212,11 @@ class BookingCreateService {
         if (decoded is! Map<String, dynamic>) {
           return CreateBookingResult(
             success: false,
-            message:
-            'Format respons server tidak sesuai.',
+            message: response.statusCode == 201
+                ? 'Booking mungkin sudah dibuat, tetapi '
+                'format respons tidak sesuai. '
+                'Periksa riwayat sebelum mencoba lagi.'
+                : 'Format respons server tidak sesuai.',
             statusCode: response.statusCode,
           );
         }
@@ -193,8 +225,11 @@ class BookingCreateService {
       } on FormatException {
         return CreateBookingResult(
           success: false,
-          message:
-          'Server mengirim respons yang tidak valid.',
+          message: response.statusCode == 201
+              ? 'Booking mungkin sudah dibuat, tetapi '
+              'respons server tidak dapat dibaca. '
+              'Periksa riwayat sebelum mencoba lagi.'
+              : 'Server mengirim respons yang tidak valid.',
           statusCode: response.statusCode,
         );
       }
@@ -225,6 +260,18 @@ class BookingCreateService {
 
           final booking =
           CreatedPhotoBooking.fromJson(bookingData);
+
+          // Pastikan identitas booking valid.
+          if (booking.id <= 0) {
+            return const CreateBookingResult(
+              success: false,
+              message:
+              'Booking mungkin sudah dibuat, tetapi '
+                  'ID booking tidak valid. '
+                  'Periksa riwayat booking sebelum mencoba lagi.',
+              statusCode: 201,
+            );
+          }
 
           // Informasi pembayaran harus tersedia.
           // Jangan tampilkan order_id kosong atau Rp0.
@@ -259,13 +306,15 @@ class BookingCreateService {
       }
 
       // ======================================
-      // 7. TOKEN TIDAK VALID
+      // 7. TOKEN DITOLAK LARAVEL
       // ======================================
 
       if (response.statusCode == 401) {
-        return CreateBookingResult(
+        return const CreateBookingResult(
           success: false,
-          message: message,
+          message:
+          'Sesi login tidak berlaku di Laravel. '
+              'Silakan logout lalu login kembali.',
           statusCode: 401,
         );
       }
