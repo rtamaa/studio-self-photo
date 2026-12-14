@@ -12,6 +12,7 @@ use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
 use Filament\Support\Enums\MaxWidth;
+
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
@@ -28,19 +29,22 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
 
-            // ✅ IMPORTANT: SINGLE GUARD SYSTEM
+            // Autentikasi admin menggunakan guard web Laravel.
             ->authGuard('web')
 
-            // ✅ FIX LOGIN FLOW STABILITY
+            // Middleware khusus halaman yang membutuhkan login.
             ->authMiddleware([
                 Authenticate::class,
-                AuthenticateSession::class,
             ])
 
             ->login()
             ->passwordReset()
-            ->profile(\App\Filament\Pages\Auth\EditProfile::class, isSimple: false)
+            ->profile(
+                \App\Filament\Pages\Auth\EditProfile::class,
+                isSimple: false
+            )
 
+            // Pengaturan tampilan admin.
             ->spa()
             ->defaultThemeMode(ThemeMode::Light)
             ->font('Montserrat')
@@ -50,12 +54,13 @@ class AdminPanelProvider extends PanelProvider
             ->maxContentWidth(MaxWidth::SevenExtraLarge)
             ->sidebarCollapsibleOnDesktop()
 
-            // AUTO DISCOVER
+            // Resource admin.
             ->discoverResources(
                 in: app_path('Filament/Admin/Resources'),
                 for: 'App\\Filament\\Admin\\Resources'
             )
 
+            // Halaman admin.
             ->discoverPages(
                 in: app_path('Filament/Admin/Pages'),
                 for: 'App\\Filament\\Admin\\Pages'
@@ -65,17 +70,24 @@ class AdminPanelProvider extends PanelProvider
                 Pages\Dashboard::class,
             ])
 
+            // Widget dashboard.
             ->discoverWidgets(
                 in: app_path('Filament/Admin/Widgets'),
                 for: 'App\\Filament\\Admin\\Widgets'
             )
 
             ->navigationGroups([
-                \Filament\Navigation\NavigationGroup::make()->label('Master Data'),
-                \Filament\Navigation\NavigationGroup::make()->label('Transaksi'),
-                \Filament\Navigation\NavigationGroup::make()->label('Pengaturan'),
+                \Filament\Navigation\NavigationGroup::make()
+                    ->label('Master Data'),
+
+                \Filament\Navigation\NavigationGroup::make()
+                    ->label('Transaksi'),
+
+                \Filament\Navigation\NavigationGroup::make()
+                    ->label('Pengaturan'),
             ])
 
+            // Plugin admin.
             ->plugins([
                 \BezhanSalleh\FilamentShield\FilamentShieldPlugin::make(),
                 \Hasnayeen\Themes\ThemesPlugin::make(),
@@ -83,6 +95,7 @@ class AdminPanelProvider extends PanelProvider
 
             ->viteTheme('resources/css/filament/admin/theme.css')
 
+            // Middleware utama panel Filament.
             ->middleware([
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
