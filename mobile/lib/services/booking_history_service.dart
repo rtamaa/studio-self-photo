@@ -42,29 +42,35 @@ class CustomerBookingHistory {
   });
 
   // ==========================================
-  // MEMBACA DATA JSON DARI LARAVEL API
+  // KONVERSI ANGKA DARI LARAVEL
+  // ==========================================
+
+  static int _toInt(dynamic value) {
+    if (value is num) {
+      return value.toInt();
+    }
+
+    if (value is String) {
+      return num.tryParse(value.trim())?.toInt() ?? 0;
+    }
+
+    return 0;
+  }
+
+  // ==========================================
+  // MEMBACA DATA JSON DARI LARAVEL
   // ==========================================
 
   factory CustomerBookingHistory.fromJson(
       Map<String, dynamic> json,
       ) {
-    int requiredInt(String key) {
-      final value = json[key];
-
-      if (value is num) {
-        return value.toInt();
-      }
-
-      return int.parse(value.toString());
-    }
-
     return CustomerBookingHistory(
-      id: requiredInt('id'),
-      packageId: requiredInt('package_id'),
+      id: _toInt(json['id']),
+      packageId: _toInt(json['package_id']),
       packageName: json['package_name']?.toString() ?? '',
       roomId: json['room_id'] == null
           ? null
-          : int.tryParse(json['room_id'].toString()),
+          : _toInt(json['room_id']),
       roomName: json['room_name']?.toString() ?? '',
       bookingDate: json['booking_date']?.toString() ?? '',
       startTime: json['start_time']?.toString() ?? '',
@@ -73,7 +79,7 @@ class CustomerBookingHistory {
       json['booking_status']?.toString() ?? '',
       specialRequest:
       json['special_request']?.toString() ?? '',
-      price: requiredInt('price'),
+      price: _toInt(json['price']),
       createdAt: json['created_at']?.toString() ?? '',
     );
   }
@@ -100,17 +106,13 @@ class CustomerBookingHistory {
 
   String get priceText {
     final digits = price.toString();
-    final buffer = StringBuffer();
 
-    for (var i = 0; i < digits.length; i++) {
-      if (i > 0 && (digits.length - i) % 3 == 0) {
-        buffer.write('.');
-      }
+    final formatted = digits.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+          (match) => '.',
+    );
 
-      buffer.write(digits[i]);
-    }
-
-    return 'Rp$buffer';
+    return 'Rp$formatted';
   }
 
   // ==========================================
@@ -203,13 +205,15 @@ class CustomerBookingHistory {
       return '-';
     }
 
-    final a = (int.tryParse(start[0]) ?? 0) * 60 +
-        (int.tryParse(start[1]) ?? 0);
+    final startMinutes =
+        (int.tryParse(start[0]) ?? 0) * 60 +
+            (int.tryParse(start[1]) ?? 0);
 
-    final b = (int.tryParse(end[0]) ?? 0) * 60 +
-        (int.tryParse(end[1]) ?? 0);
+    final endMinutes =
+        (int.tryParse(end[0]) ?? 0) * 60 +
+            (int.tryParse(end[1]) ?? 0);
 
-    return '${b - a} menit';
+    return '${endMinutes - startMinutes} menit';
   }
 }
 
@@ -239,15 +243,17 @@ class CustomerBookingHistoryResult {
 class BookingHistoryService {
   BookingHistoryService._();
 
+  static const Duration _timeout = Duration(seconds: 15);
+
   static Future<CustomerBookingHistoryResult> getMyBookings() async {
     // ========================================
     // 1. AMBIL TOKEN LOGIN
     // ========================================
 
-    String? token;
+    String? storedToken;
 
     try {
-      token = await SessionStorage.getToken();
+      storedToken = await SessionStorage.getToken();
     } catch (_) {
       return const CustomerBookingHistoryResult(
         success: false,
@@ -258,22 +264,29 @@ class BookingHistoryService {
     }
 
     // ========================================
-    // 2. VALIDASI TOKEN LARAVEL SANCTUM
+    // 2. PERIKSA TOKEN YANG TERSIMPAN
     // ========================================
 
-    if (token == null ||
-        !RegExp(r'^\d+\|[a-fA-F0-9]{40}$').hasMatch(token)) {
+    final token = storedToken?.trim() ?? '';
+
+    if (token.isEmpty) {
       return const CustomerBookingHistoryResult(
         success: false,
         message:
-        'Sesi login Laravel tidak valid. Silakan login kembali.',
+        'Sesi login tidak ditemukan. '
+            'Silakan login kembali.',
         statusCode: 401,
         bookings: [],
       );
     }
 
+    // Tidak menggunakan RegExp untuk memvalidasi token.
+    // Laravel Sanctum akan memvalidasi Bearer Token.
+    //
+    // Jangan mencetak token pada log aplikasi.
+
     // ========================================
-    // 3. KIRIM PERMINTAAN KE LARAVEL API
+    // 3. KIRIM PERMINTAAN KE LARAVEL
     // ========================================
 
     try {
@@ -285,26 +298,41 @@ class BookingHistoryService {
           'Authorization': 'Bearer $token',
         },
       )
-          .timeout(const Duration(seconds: 15));
+          .timeout(_timeout);
 
       // ======================================
-      // 4. BACA RESPONS JSON
+      // 4. TOKEN DITOLAK LARAVEL
+      // ======================================
+
+      if (response.statusCode == 401) {
+        return const CustomerBookingHistoryResult(
+          success: false,
+          message:
+          'Sesi login tidak berlaku di Laravel. '
+              'Silakan logout lalu login kembali.',
+          statusCode: 401,
+          bookings: [],
+        );
+      }
+
+      // ======================================
+      // 5. BACA RESPONS JSON
       // ======================================
 
       final decoded = jsonDecode(response.body);
 
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException(
-          'Respons bukan objek JSON',
+          'Respons server bukan objek JSON.',
         );
       }
 
       final message =
           decoded['message']?.toString() ??
-              'Gagal memuat riwayat.';
+              'Gagal memuat riwayat booking.';
 
       // ======================================
-      // 5. PERIKSA STATUS RESPONS
+      // 6. PERIKSA STATUS RESPONS
       // ======================================
 
       if (response.statusCode != 200 ||
@@ -318,21 +346,25 @@ class BookingHistoryService {
       }
 
       // ======================================
-      // 6. AMBIL DAFTAR BOOKING
+      // 7. AMBIL DAFTAR BOOKING
       // ======================================
 
-      final raw = decoded['bookings'];
+      final rawBookings = decoded['bookings'];
 
-      if (raw is! List) {
+      if (rawBookings is! List) {
         throw const FormatException(
-          'Daftar booking tidak valid',
+          'Daftar booking dari Laravel tidak valid.',
         );
       }
 
-      final bookings = raw.map((item) {
+      // ======================================
+      // 8. KONVERSI DATA BOOKING
+      // ======================================
+
+      final bookings = rawBookings.map((item) {
         if (item is! Map<String, dynamic>) {
           throw const FormatException(
-            'Item booking tidak valid',
+            'Item booking dari Laravel tidak valid.',
           );
         }
 
@@ -340,7 +372,7 @@ class BookingHistoryService {
       }).toList();
 
       // ======================================
-      // 7. KEMBALIKAN HASIL KE FLUTTER
+      // 9. KEMBALIKAN HASIL
       // ======================================
 
       return CustomerBookingHistoryResult(
@@ -352,7 +384,7 @@ class BookingHistoryService {
     }
 
     // ========================================
-    // 8. PENANGANAN TIMEOUT
+    // 10. TIMEOUT
     // ========================================
 
     on TimeoutException {
@@ -367,21 +399,34 @@ class BookingHistoryService {
     }
 
     // ========================================
-    // 9. PENANGANAN KONEKSI
+    // 11. KONEKSI TERPUTUS
     // ========================================
 
     on SocketException {
       return const CustomerBookingHistoryResult(
         success: false,
-        message:
-        'Tidak dapat terhubung ke server Laravel.',
+        message: 'Tidak dapat terhubung ke server Laravel.',
         statusCode: 0,
         bookings: [],
       );
     }
 
     // ========================================
-    // 10. PENANGANAN ERROR LAIN
+    // 12. FORMAT JSON TIDAK SESUAI
+    // ========================================
+
+    on FormatException {
+      return const CustomerBookingHistoryResult(
+        success: false,
+        message:
+        'Format data riwayat dari Laravel tidak sesuai.',
+        statusCode: 0,
+        bookings: [],
+      );
+    }
+
+    // ========================================
+    // 13. ERROR TIDAK TERDUGA
     // ========================================
 
     catch (_) {
