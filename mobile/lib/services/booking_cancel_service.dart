@@ -36,6 +36,12 @@ class CancelBookingResult {
 class BookingCancelService {
   BookingCancelService._();
 
+  static const Duration _timeout = Duration(seconds: 20);
+
+  // ==========================================
+  // MEMBATALKAN BOOKING
+  // ==========================================
+
   static Future<CancelBookingResult> cancelBooking(
       int bookingId,
       ) async {
@@ -55,35 +61,41 @@ class BookingCancelService {
     // 2. AMBIL TOKEN LOGIN
     // ========================================
 
-    String? token;
+    String? storedToken;
 
     try {
-      token = await SessionStorage.getToken();
+      storedToken = await SessionStorage.getToken();
     } catch (_) {
       return const CancelBookingResult(
         success: false,
         statusCode: 0,
-        message: 'Gagal membaca sesi login.',
+        message: 'Gagal membaca sesi login di perangkat.',
       );
     }
 
     // ========================================
-    // 3. VALIDASI TOKEN LARAVEL SANCTUM
+    // 3. PERIKSA TOKEN YANG TERSIMPAN
     // ========================================
 
-    if (token == null ||
-        !RegExp(r'^\d+\|[a-fA-F0-9]{40}$').hasMatch(token)) {
+    final token = storedToken?.trim() ?? '';
+
+    if (token.isEmpty) {
       return const CancelBookingResult(
         success: false,
         statusCode: 401,
         message:
-        'Sesi login Laravel tidak tersedia. '
+        'Sesi login tidak ditemukan. '
             'Silakan login kembali.',
       );
     }
 
+    // Tidak menggunakan RegExp untuk validasi token.
+    // Laravel Sanctum akan memvalidasi Bearer Token.
+    //
+    // Jangan mencetak token pada log aplikasi.
+
     // ========================================
-    // 4. KIRIM PEMBATALAN KE LARAVEL
+    // 4. KIRIM PERMINTAAN PEMBATALAN
     // ========================================
 
     try {
@@ -97,10 +109,24 @@ class BookingCancelService {
           'Authorization': 'Bearer $token',
         },
       )
-          .timeout(const Duration(seconds: 20));
+          .timeout(_timeout);
 
       // ======================================
-      // 5. BACA RESPONS JSON
+      // 5. TOKEN DITOLAK LARAVEL
+      // ======================================
+
+      if (response.statusCode == 401) {
+        return const CancelBookingResult(
+          success: false,
+          statusCode: 401,
+          message:
+          'Sesi login tidak berlaku di Laravel. '
+              'Silakan logout lalu login kembali.',
+        );
+      }
+
+      // ======================================
+      // 6. BACA RESPONS JSON
       // ======================================
 
       final decoded = jsonDecode(response.body);
@@ -116,31 +142,40 @@ class BookingCancelService {
       }
 
       // ======================================
-      // 6. PERIKSA HASIL PEMBATALAN
+      // 7. PERIKSA HASIL PEMBATALAN
       // ======================================
 
-      final success =
-          response.statusCode == 200 &&
-              decoded['success'] == true;
+      final success = response.statusCode == 200 &&
+          decoded['success'] == true;
+
+      final message = decoded['message']?.toString() ??
+          (success
+              ? 'Booking berhasil dibatalkan.'
+              : 'Pembatalan gagal.');
+
+      // Mendukung ID numerik atau String dari Laravel.
+      final rawBookingId = decoded['booking_id'];
+
+      int? resultBookingId;
+
+      if (rawBookingId is num) {
+        resultBookingId = rawBookingId.toInt();
+      } else if (rawBookingId is String) {
+        resultBookingId = int.tryParse(rawBookingId);
+      }
 
       return CancelBookingResult(
         success: success,
         statusCode: response.statusCode,
-        message:
-        decoded['message']?.toString() ??
-            (success
-                ? 'Booking berhasil dibatalkan.'
-                : 'Pembatalan gagal.'),
-        bookingId: decoded['booking_id'] is num
-            ? (decoded['booking_id'] as num).toInt()
-            : null,
+        message: message,
+        bookingId: resultBookingId,
         bookingStatus:
         decoded['booking_status']?.toString(),
       );
     }
 
     // ========================================
-    // 7. PENANGANAN TIMEOUT
+    // 8. TIMEOUT
     // ========================================
 
     on TimeoutException {
@@ -155,7 +190,7 @@ class BookingCancelService {
     }
 
     // ========================================
-    // 8. PENANGANAN KONEKSI
+    // 9. KONEKSI TERPUTUS
     // ========================================
 
     on SocketException {
@@ -170,7 +205,21 @@ class BookingCancelService {
     }
 
     // ========================================
-    // 9. PENANGANAN ERROR LAIN
+    // 10. FORMAT RESPONS TIDAK VALID
+    // ========================================
+
+    on FormatException {
+      return const CancelBookingResult(
+        success: false,
+        statusCode: 0,
+        message:
+        'Format respons pembatalan tidak sesuai. '
+            'Perbarui riwayat untuk memastikan statusnya.',
+      );
+    }
+
+    // ========================================
+    // 11. ERROR TIDAK TERDUGA
     // ========================================
 
     catch (_) {
