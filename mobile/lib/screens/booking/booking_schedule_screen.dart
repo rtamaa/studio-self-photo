@@ -71,7 +71,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
   String? _selectedTime;
 
   // =========================================
-  // DATA LIVE DARI GO API / MARIADB
+  // DATA LIVE DARI LARAVEL API / MARIADB
   // =========================================
   List<PhotoPackage> _apiPackages = [];
   List<AvailabilitySlot> _apiSlots = [];
@@ -300,7 +300,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
   }
 
   // =========================================
-  // PERBARUI SLOT DARI GO API
+  // PERBARUI SLOT DARI LARAVEL API
   // =========================================
   void _refreshSchedule() => _loadAvailability();
 
@@ -351,7 +351,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
   }
 
   // =========================================
-  // MEMBUAT BOOKING SUNGGUHAN MELALUI GO API
+  // MEMBUAT BOOKING SUNGGUHAN MELALUI LARAVEL API
   // =========================================
   Future<void> _createRealBooking({
     required int packageId,
@@ -367,6 +367,11 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
       date: _apiDate(selectedDate),
       startTime: selectedTime.replaceAll('.', ':'),
       specialRequest: specialRequest,
+    );
+    // Log singkat untuk mendeteksi respons 200/201 tanpa membocorkan token.
+    debugPrint(
+      'BOOKING RESULT: status=${result.statusCode}, '
+          'success=${result.success}, hasBooking=${result.booking != null}',
     );
     if (!mounted) return;
     setState(() => _isCreatingBooking = false);
@@ -525,7 +530,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
 
     if (_loadingPackages || _loadingSlots) {
       title = 'Memuat data jadwal';
-      description = 'Menghubungi Go API untuk membaca data terbaru.';
+      description = 'Menghubungi Laravel API untuk membaca data terbaru.';
     } else if (_packageError != null || _slotError != null) {
       title = 'Jadwal tidak dapat diperiksa';
       description = _packageError ?? _slotError ?? '';
@@ -538,7 +543,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
       description = '${_formatDate(_selectedDate!)}. Pilih jam yang tersedia.';
     } else {
       title = '${_timeRange(_selectedTime!)} dipilih';
-      description = 'Ketersediaan diperoleh dari Go API. Konfirmasi booking untuk menyimpan pesanan.';
+      description = 'Ketersediaan diperoleh dari Laravel API. Konfirmasi booking untuk menyimpan pesanan.';
     }
 
     return Container(
@@ -933,7 +938,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
         const SizedBox(height: 10),
 
         const Text(
-          'Slot diperiksa melalui Go API / MariaDB. '
+          'Slot diperiksa melalui Laravel API / MariaDB. '
               'Ketersediaan bisa berubah sebelum booking disimpan.',
           style: TextStyle(fontSize: 10, color: AppColors.gray, height: 1.4),
         ),
@@ -1171,7 +1176,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
                     SizedBox(width: 6),
 
                     Text(
-                      'Jadwal dari Go API / MariaDB',
+                      'Jadwal dari Laravel API / MariaDB',
                       style: TextStyle(fontSize: 11, color: AppColors.gray),
                     ),
                   ],
