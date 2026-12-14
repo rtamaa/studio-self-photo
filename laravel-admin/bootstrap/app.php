@@ -14,7 +14,6 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         // Autentikasi pelanggan menggunakan Laravel Sanctum.
-        // Middleware auth.go sudah tidak digunakan.
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //
