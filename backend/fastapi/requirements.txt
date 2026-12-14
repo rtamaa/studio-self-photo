@@ -2,3 +2,5 @@
 uvicorn
 pymysql
 python-dotenv
+sqlalchemy>=2.0,<3.0
+alembic>=1.13,<2.0
