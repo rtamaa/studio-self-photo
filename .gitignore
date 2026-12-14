@@ -244,3 +244,5 @@ cookie.txt
 
 # File debugging PHP
 laravel-admin/public/info.php
+# Backup konfigurasi lokal
+*.backup
