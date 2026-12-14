@@ -1,10 +1,31 @@
-﻿from fastapi import FastAPI
+﻿
+from fastapi import FastAPI, HTTPException
+
+from db import get_connection
+from auth import router as auth_router
+
+
+# ==========================================
+# FASTAPI APPLICATION
+# ==========================================
 
 app = FastAPI(
     title="Studio Self-Photo FastAPI",
     description="Backend Python Studio Self-Photo",
     version="1.0.0"
 )
+
+
+# ==========================================
+# JWT AUTHENTICATION ROUTER
+# ==========================================
+
+app.include_router(auth_router)
+
+
+# ==========================================
+# HOME
+# ==========================================
 
 @app.get("/")
 def home():
@@ -14,6 +35,11 @@ def home():
         "service": "Python FastAPI Backend"
     }
 
+
+# ==========================================
+# HEALTH CHECK
+# ==========================================
+
 @app.get("/api/health")
 def health():
     return {
@@ -22,8 +48,10 @@ def health():
         "service": "Python FastAPI Backend"
     }
 
-from db import get_connection
-from fastapi import HTTPException
+
+# ==========================================
+# DATABASE HEALTH CHECK
+# ==========================================
 
 @app.get("/api/db-health")
 def db_health():
@@ -40,6 +68,7 @@ def db_health():
             "version": version,
             "service": "FastAPI"
         }
+
     except Exception:
         raise HTTPException(
             status_code=503,

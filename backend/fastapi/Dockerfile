@@ -1,17 +1,13 @@
-﻿
-FROM python:3.13-slim
+﻿FROM python:3.13-slim
 
 WORKDIR /app
 
-# Install dependencies
 COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy FastAPI application
-COPY main.py db.py ./
+COPY main.py db.py auth.py ./
 
-# Copy Alembic configuration
 COPY alembic.ini ./
 COPY migrations ./migrations
 
