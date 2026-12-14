@@ -1,19 +1,4 @@
 ﻿services:
-  rust-api:
-    build:
-      context: ./backend/rust
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    env_file:
-      - ./backend/rust/.env
-    environment:
-      DB_HOST: fotostudio-db-recovery
-      DB_PORT: "3306"
-    networks:
-      - fotostudio-recovery-net
-    ports:
-      - "127.0.0.1:8081:8081"
-
   fastapi:
     build:
       context: ./backend/fastapi

@@ -24,26 +24,6 @@ services:
       timeout: 5s
       retries: 10
 
-  go-api:
-    build:
-      context: ./backend/go
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    depends_on:
-      mariadb:
-        condition: service_healthy
-    environment:
-      DB_PASSWORD: ${DB_PASSWORD:?Isi DB_PASSWORD di file .env}
-      DB_HOST: fotostudio-db-recovery
-      DB_PORT: "3306"
-      DB_USER: studio_go
-      DB_NAME: fotostudio
-    ports:
-      - "127.0.0.1:8080:8080"
-    networks:
-      - default
-      - fotostudio-recovery-net
-
   php:
     image: studio-self-photo-php-test:latest
     restart: unless-stopped
