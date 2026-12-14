@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../theme/app_theme.dart';
 import '../../widgets/customer_bottom_navigation.dart';
@@ -8,6 +10,7 @@ import 'booking_screen.dart';
 
 import '../../services/booking_history_service.dart';
 import '../../services/booking_cancel_service.dart';
+import '../../services/payment_settings_service.dart';
 
 class BookingHistoryScreen extends StatefulWidget {
   const BookingHistoryScreen({super.key});
@@ -315,7 +318,7 @@ class _BookingHistoryScreenState
                 _detailRow('Tanggal', booking.dateText),
                 _detailRow('Waktu', booking.timeText),
                 _detailRow('Durasi', booking.durationText),
-                _detailRow('Harga paket saat ini', booking.priceText),
+                _detailRow('Harga booking', booking.priceText),
                 _detailRow('Status', booking.statusText),
                 _detailRow('Permintaan Khusus', booking.specialRequest.isEmpty
                     ? 'Tidak ada' : booking.specialRequest),
@@ -331,7 +334,7 @@ class _BookingHistoryScreenState
                       'Status booking mengikuti server. Booking pending dapat '
                           'dibatalkan melalui tombol Batalkan pada kartu riwayat. '
                           'Review belum tersedia. Harga yang ditampilkan adalah '
-                          'harga paket saat ini.',
+                          'nominal dari booking.',
                       style: TextStyle(fontSize: 11, color: AppColors.gray, height: 1.5),
                     )),
                   ],
@@ -357,6 +360,214 @@ class _BookingHistoryScreenState
           ),
         ),
       ),
+    );
+  }
+
+  // =========================================
+  // REKENING PEMBAYARAN UNTUK BOOKING PENDING
+  // Mengambil pengaturan aktif dari Laravel, tanpa POST booking baru.
+  // =========================================
+  void _showPaymentDetails(CustomerBookingHistory booking) {
+    if (booking.bookingStatus != 'pending') return;
+
+    // Future dibuat sekali agar rebuild modal tidak memanggil API berulang.
+    final settingsFuture = PaymentSettingsService.getSettings();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: FractionallySizedBox(
+          heightFactor: 0.80,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 24, 22, 28),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Pembayaran Manual',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.black,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                const Text(
+                  'Gunakan rekening resmi yang disediakan studio.',
+                  style: TextStyle(fontSize: 12, color: AppColors.gray),
+                ),
+                const SizedBox(height: 20),
+                _buildStatusBadge(booking.statusText),
+                const SizedBox(height: 20),
+                _detailRow('Kode Booking', booking.code),
+                _detailRow('Paket', booking.packageName),
+                _detailRow('Tanggal', booking.dateText),
+                _detailRow('Total pembayaran', booking.priceText),
+                const Divider(color: AppColors.border, height: 28),
+                FutureBuilder<PaymentSettingsResult>(
+                  future: settingsFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(18),
+                          child: CircularProgressIndicator(),
+                        ),
+                      );
+                    }
+
+                    final result = snapshot.data;
+                    if (snapshot.hasError || result == null ||
+                        !result.success || !result.configured ||
+                        result.settings == null) {
+                      return Text(
+                        'Informasi rekening belum tersedia. Jangan melakukan '
+                            'transfer sebelum rekening resmi ditampilkan. '
+                            '${result?.message ?? ''}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.gray,
+                          height: 1.5,
+                        ),
+                      );
+                    }
+
+                    final settings = result.settings!;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Transfer Bank',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.black,
+                          ),
+                        ),
+                        const SizedBox(height: 15),
+                        _detailRow('Bank', settings.bankName),
+                        _detailRow('Nomor rekening', settings.accountNumber),
+                        _detailRow('Atas nama', settings.accountHolder),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: settings.accountNumber),
+                              );
+                              if (!sheetContext.mounted) return;
+                              ScaffoldMessenger.of(sheetContext).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Nomor rekening disalin.'),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.copy_outlined),
+                            label: const Text('Salin Nomor Rekening'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: () => _openPaymentWhatsApp(
+                              sheetContext,
+                              settings.whatsappNumber,
+                              booking,
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: _pink,
+                              foregroundColor: AppColors.white,
+                            ),
+                            icon: const Icon(Icons.chat_bubble_outline),
+                            label: const Text('Kirim Bukti via WhatsApp'),
+                          ),
+                        ),
+                        const SizedBox(height: 13),
+                        const Text(
+                          'Pastikan rekening sesuai informasi studio. '
+                              'Mengirim bukti pembayaran tidak otomatis '
+                              'mengubah status booking; tunggu konfirmasi admin.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.gray,
+                            height: 1.5,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  height: 45,
+                  child: FilledButton(
+                    onPressed: () => Navigator.pop(sheetContext),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _pink,
+                      foregroundColor: AppColors.white,
+                    ),
+                    child: const Text('Tutup'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPaymentWhatsApp(
+      BuildContext context,
+      String whatsappNumber,
+      CustomerBookingHistory booking,
+      ) async {
+    final digits = whatsappNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    final number = digits.startsWith('0')
+        ? '62${digits.substring(1)}'
+        : digits;
+
+    if (!RegExp(r'^62[0-9]{8,13}$').hasMatch(number)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nomor WhatsApp admin tidak valid.')),
+      );
+      return;
+    }
+
+    final message = 'Halo Admin Studio Self-Photo, saya ingin konfirmasi '
+        'pembayaran booking ${booking.code}.\n'
+        'Paket: ${booking.displayPackageName}\n'
+        'Jadwal: ${booking.dateText}, ${booking.timeText}\n'
+        'Total: ${booking.priceText}\n\n'
+        'Saya akan mengirimkan bukti transfer di chat ini.';
+    final url = Uri.https('wa.me', '/$number', {'text': message});
+
+    bool opened = false;
+    try {
+      opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      // Coba cara alternatif.
+    }
+    if (!opened) {
+      try {
+        opened = await launchUrl(url, mode: LaunchMode.platformDefault);
+      } catch (_) {
+        // Bila emulator tidak memiliki browser, salin link.
+      }
+    }
+    if (opened || !context.mounted) return;
+    await Clipboard.setData(ClipboardData(text: url.toString()));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Tautan WhatsApp disalin.')),
     );
   }
 
@@ -476,6 +687,25 @@ class _BookingHistoryScreenState
               ],
             ],
           ),
+          if (booking.bookingStatus == 'pending') ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 43,
+              child: FilledButton.icon(
+                onPressed: () => _showPaymentDetails(booking),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _pink,
+                  foregroundColor: AppColors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                ),
+                icon: const Icon(Icons.account_balance_outlined, size: 18),
+                label: const Text('Lihat Pembayaran'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -779,10 +1009,10 @@ class _BookingHistoryScreenState
               const SizedBox(height: 20),
 
               // =================================
-              // DATA DARI GO API
+              // DATA DARI LARAVEL API
               // =================================
               const Text(
-                'Data langsung dari MariaDB · Harga paket saat ini',
+                'Data dari Laravel / MariaDB · Nominal sesuai booking',
                 style: TextStyle(
                   fontSize: 10,
                   color: AppColors.gray,
