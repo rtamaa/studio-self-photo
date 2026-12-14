@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:http/http.dart' as http;
 
-import '../../services/api_config.dart';
-import '../../services/session_storage.dart';
+import '../../services/auth_service.dart';
+import '../../services/booking_history_service.dart';
+import '../../services/review_service.dart';
+import '../../services/feedback_service.dart';
 import 'public_home_screen.dart';
 
 import '../../theme/app_theme.dart';
@@ -18,7 +19,6 @@ import '../profile/customer_profile_screen.dart';
 import '../profile/feedback_screen.dart';
 import '../profile/feedback_result_screen.dart';
 import '../review/review_success_screen.dart';
-import '../review/review_already_submitted_screen.dart';
 import '../../widgets/customer_bottom_navigation.dart';
 
 class CustomerHomeScreen extends StatefulWidget {
@@ -37,26 +37,17 @@ class CustomerHomeScreen extends StatefulWidget {
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   final int _selectedIndex = 0;
 
-  // Status review simulasi selama aplikasi berjalan (belum ke server).
-  static final Set<String> _submittedReviewBookings = <String>{};
-
-  // =========================================
-  // DATA FORM REVIEW & KRITIK SARAN
-  // =========================================
-  final TextEditingController _reviewController =
-  TextEditingController();
-
-  final TextEditingController _feedbackController =
-  TextEditingController();
+  // Data review dan kritik/saran terhubung ke Laravel.
+  final TextEditingController _reviewController = TextEditingController();
+  final TextEditingController _feedbackController = TextEditingController();
 
   int _reviewRating = 5;
-
-  String _selectedDemoBooking = 'SS-261024-012';
-
-  final Map<String, String> _demoBookings = {
-    'SS-261024-012':
-    'Silver · 24 Okt 2026 · 11.00–11.20',
-  };
+  int? _selectedReviewBookingId;
+  List<CustomerBookingHistory> _reviewableBookings = [];
+  bool _reviewLoading = true;
+  bool _reviewSending = false;
+  bool _feedbackSending = false;
+  String? _reviewLoadError;
 
   // =========================================
   // KEY UNTUK SCROLL KE PAKET FOTO
@@ -66,6 +57,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _loadReviewableBookings();
 
     final name = widget.fullName?.trim() ?? '';
     if (name.isNotEmpty) {
@@ -139,35 +131,20 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
     if (confirmed != true || !mounted) return;
 
-    try {
-      final token = await SessionStorage.getToken();
-      if (token != null && token.isNotEmpty) {
-        // Coba cabut sesi di server sebelum menghapus token lokal.
-        await http.post(
-          Uri.parse(ApiConfig.logout),
-          headers: {
-            'Authorization': 'Bearer $token',
-            'Accept': 'application/json',
-          },
-        ).timeout(const Duration(seconds: 10));
-      }
-    } catch (_) {
-      // Server tidak tersedia: tetap izinkan logout secara lokal.
-    }
+    // Logout menggunakan Laravel Sanctum melalui AuthService.
+    // Token lokal dibersihkan oleh service hanya jika logout berhasil
+    // atau token telah dinyatakan tidak berlaku oleh server.
+    final result = await AuthService.logout();
 
-    try {
-      await SessionStorage.clearToken();
-    } catch (_) {
-      if (!mounted) return;
+    if (!mounted) return;
+
+    if (!result.success) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Gagal menghapus sesi login. Coba lagi.'),
-        ),
+        SnackBar(content: Text(result.message)),
       );
       return;
     }
 
-    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const PublicHomeScreen()),
           (route) => false,
@@ -304,89 +281,133 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   }
 
   // =========================================
-  // KIRIM REVIEW - SIMULASI FRONTEND
+  // BOOKING ASLI YANG BOLEH DIREVIEW
   // =========================================
-  void _sendReview() {
-    // Cek lebih dulu: percobaan review kedua tidak boleh menimpa review lama.
-    if (_submittedReviewBookings.contains(_selectedDemoBooking)) {
-      FocusScope.of(context).unfocus();
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ReviewAlreadySubmittedScreen(
-            bookingCode: _selectedDemoBooking,
-            packageName: 'Silver',
-            bookingDetail: '${_demoBookings[_selectedDemoBooking] ?? ''} · Sesi selesai',
-          ),
-        ),
-      );
+  Future<void> _loadReviewableBookings() async {
+    setState(() {
+      _reviewLoading = true;
+      _reviewLoadError = null;
+    });
+
+    final history = await BookingHistoryService.getMyBookings();
+    if (!mounted) return;
+    if (!history.success) {
+      setState(() {
+        _reviewLoading = false;
+        _reviewLoadError = history.message;
+        _reviewableBookings = [];
+      });
       return;
     }
 
+    final reviews = await ReviewService.getMyReviews();
+    if (!mounted) return;
+    if (!reviews.success) {
+      setState(() {
+        _reviewLoading = false;
+        _reviewLoadError = reviews.message;
+        _reviewableBookings = [];
+      });
+      return;
+    }
+
+    final alreadyReviewed = reviews.reviewedBookingIds.toSet();
+    final now = DateTime.now();
+    final eligible = history.bookings.where((booking) {
+      if (booking.bookingStatus != 'confirmed' || alreadyReviewed.contains(booking.id)) {
+        return false;
+      }
+      final date = DateTime.tryParse(booking.bookingDate);
+      final parts = booking.endTime.split(':');
+      if (date == null || parts.length < 2) return false;
+      final hour = int.tryParse(parts[0]);
+      final minute = int.tryParse(parts[1]);
+      if (hour == null || minute == null) return false;
+      final sessionEnd = DateTime(date.year, date.month, date.day, hour, minute);
+      return !sessionEnd.isAfter(now);
+    }).toList();
+
+    setState(() {
+      _reviewableBookings = eligible;
+      _reviewLoading = false;
+      if (!eligible.any((booking) => booking.id == _selectedReviewBookingId)) {
+        _selectedReviewBookingId = eligible.isEmpty ? null : eligible.first.id;
+      }
+    });
+  }
+
+  // =========================================
+  // KIRIM REVIEW KE LARAVEL
+  // =========================================
+  Future<void> _sendReview() async {
+    if (_reviewSending) return;
+    final bookingId = _selectedReviewBookingId;
+    final booking = _reviewableBookings.where((b) => b.id == bookingId).firstOrNull;
+    if (booking == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada booking selesai yang bisa direview.')),
+      );
+      return;
+    }
     final review = _reviewController.text.trim();
-
-    if (review.isEmpty) {
+    if (review.length < 10 || review.length > 1000) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Tulis pengalaman sesi fotomu terlebih dahulu.',
-          ),
-        ),
+        const SnackBar(content: Text('Review harus berisi 10–1000 karakter.')),
       );
       return;
     }
-
-    if (review.length < 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Review minimal 10 karakter, ya.',
-          ),
-        ),
-      );
-      return;
-    }
-
     FocusScope.of(context).unfocus();
-
-    // Hanya simulasi lokal: tandai booking setelah review lolos validasi.
-    _submittedReviewBookings.add(_selectedDemoBooking);
-
-    // Tampilkan hasil review sesuai Figma.
-    // Ini masih simulasi frontend, belum tersimpan di server.
+    setState(() => _reviewSending = true);
+    final result = await ReviewService.sendReview(
+      bookingId: booking.id,
+      rating: _reviewRating,
+      comment: review,
+    );
+    if (!mounted) return;
+    setState(() => _reviewSending = false);
+    if (!result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
+      await _loadReviewableBookings();
+      return;
+    }
+    _reviewController.clear();
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ReviewSuccessScreen(
-          bookingCode: _selectedDemoBooking,
-          packageName: 'Silver',
-          bookingDetail: _demoBookings[_selectedDemoBooking] ?? '',
+          bookingCode: booking.code,
+          packageName: booking.displayPackageName,
+          bookingDetail: '${booking.dateText} · ${booking.timeText}',
           rating: _reviewRating,
           reviewText: review,
         ),
       ),
     );
+    await _loadReviewableBookings();
   }
 
   // =========================================
-  // KIRIM KRITIK & SARAN - SIMULASI
+  // KIRIM KRITIK & SARAN KE LARAVEL
   // =========================================
-  void _sendFeedback() {
+  Future<void> _sendFeedback() async {
+    if (_feedbackSending) return;
     final feedback = _feedbackController.text.trim();
-
-    if (feedback.isEmpty) {
+    if (feedback.isEmpty || feedback.length > 1000) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Tulis kritik atau saran terlebih dahulu.',
-          ),
-        ),
+        const SnackBar(content: Text('Pesan wajib diisi, maksimal 1000 karakter.')),
       );
       return;
     }
-
     FocusScope.of(context).unfocus();
-
+    setState(() => _feedbackSending = true);
+    final result = await FeedbackService.sendFeedback(feedback);
+    if (!mounted) return;
+    setState(() => _feedbackSending = false);
+    if (!result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.message)));
+      return;
+    }
+    _feedbackController.clear();
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -584,86 +605,55 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
           const SizedBox(height: 9),
 
-          // =================================
-          // DROPDOWN BOOKING SIMULASI
-          // =================================
-          DropdownButtonFormField<String>(
-            initialValue: _selectedDemoBooking,
-            isExpanded: true,
-            decoration: InputDecoration(
-              filled: true,
-              fillColor: AppColors.white,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(11),
-                borderSide: const BorderSide(
-                  color: AppColors.border,
-                ),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(11),
-                borderSide: const BorderSide(
-                  color: AppColors.border,
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(11),
-                borderSide: const BorderSide(
-                  color: AppColors.primary,
-                ),
-              ),
+          if (_reviewLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: CircularProgressIndicator(),
+            )
+          else if (_reviewLoadError != null) ...[
+            Text(_reviewLoadError!, style: const TextStyle(fontSize: 12, color: AppColors.gray)),
+            TextButton.icon(
+              onPressed: _loadReviewableBookings,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba lagi'),
             ),
-            items: _demoBookings.entries.map((entry) {
-              return DropdownMenuItem<String>(
-                value: entry.key,
-                // Satu blok teks agar tidak terjadi RenderFlex overflow.
-                // Dua baris informasi dan gaya teks tetap dipertahankan.
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${entry.key} · Silver\n',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.black,
-                        ),
-                      ),
-                      TextSpan(
-                        text: entry.value,
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: AppColors.gray,
-                        ),
-                      ),
-                    ],
-                  ),
-                  maxLines: 2,
+          ] else if (_reviewableBookings.isEmpty) ...[
+            const Text(
+              'Belum ada booking dikonfirmasi yang sesinya sudah selesai dan belum direview.',
+              style: TextStyle(fontSize: 12, color: AppColors.gray),
+            ),
+            TextButton.icon(
+              onPressed: _loadReviewableBookings,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Perbarui daftar booking'),
+            ),
+          ] else ...[
+            DropdownButtonFormField<int>(
+              key: ValueKey(_selectedReviewBookingId),
+              initialValue: _selectedReviewBookingId,
+              isExpanded: true,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: AppColors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(11)),
+              ),
+              items: _reviewableBookings.map((booking) => DropdownMenuItem<int>(
+                value: booking.id,
+                child: Text(
+                  '${booking.code} · ${booking.displayPackageName} · ${booking.dateText}',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: AppColors.black),
                 ),
-              );
-            }).toList(),
-            onChanged: (value) {
-              if (value == null) return;
-
-              setState(() {
-                _selectedDemoBooking = value;
-              });
-            },
-          ),
-
-          const SizedBox(height: 9),
-
-          const Text(
-            'Contoh booking selesai, bukan data akun asli.',
-            style: TextStyle(
-              fontSize: 10,
-              color: AppColors.gray,
+              )).toList(),
+              onChanged: (value) => setState(() => _selectedReviewBookingId = value),
             ),
-          ),
+            const SizedBox(height: 9),
+            const Text(
+              'Booking asli dari Laravel. Hanya sesi yang sudah selesai dan belum direview.',
+              style: TextStyle(fontSize: 10, color: AppColors.gray),
+            ),
+          ],
 
           const SizedBox(height: 20),
 
@@ -776,8 +766,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           const SizedBox(height: 13),
 
           _pinkButton(
-            label: 'Kirim Review',
-            onPressed: _sendReview,
+            label: _reviewSending ? 'Mengirim Review...' : 'Kirim Review',
+            onPressed: (_reviewSending || _reviewLoading || _selectedReviewBookingId == null)
+                ? () {}
+                : _sendReview,
           ),
 
           const SizedBox(height: 12),
@@ -794,7 +786,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           const SizedBox(height: 11),
 
           const Text(
-            'SIMULASI FRONTEND · Belum tersimpan.',
+            'Review dikirim ke Laravel dan menunggu moderasi admin.',
             style: TextStyle(
               fontSize: 10,
               color: AppColors.gray,
@@ -897,8 +889,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           const SizedBox(height: 14),
 
           _pinkButton(
-            label: 'Kirim',
-            onPressed: _sendFeedback,
+            label: _feedbackSending ? 'Mengirim...' : 'Kirim',
+            onPressed: _feedbackSending ? () {} : _sendFeedback,
           ),
 
           const SizedBox(height: 14),
