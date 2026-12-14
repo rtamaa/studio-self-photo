@@ -1,3 +1,4 @@
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -8,8 +9,9 @@ import 'api_config.dart';
 import 'session_storage.dart';
 
 // ============================================
-// MODEL HASIL BOOKING DAN PEMBAYARAN DARI GO API
+// MODEL HASIL BOOKING DAN PEMBAYARAN LARAVEL
 // ============================================
+
 class CreatedPhotoBooking {
   final int id;
   final int packageId;
@@ -20,7 +22,7 @@ class CreatedPhotoBooking {
   final String bookingStatus;
   final String specialRequest;
 
-  // Data payment draft dari respons Go API.
+  // Data draft pembayaran Laravel.
   final String orderId;
   final int grossAmount;
 
@@ -37,7 +39,9 @@ class CreatedPhotoBooking {
     required this.grossAmount,
   });
 
-  factory CreatedPhotoBooking.fromJson(Map<String, dynamic> json) {
+  factory CreatedPhotoBooking.fromJson(
+      Map<String, dynamic> json,
+      ) {
     return CreatedPhotoBooking(
       id: (json['id'] as num).toInt(),
       packageId: (json['package_id'] as num).toInt(),
@@ -45,10 +49,13 @@ class CreatedPhotoBooking {
       date: json['date']?.toString() ?? '',
       startTime: json['start_time']?.toString() ?? '',
       endTime: json['end_time']?.toString() ?? '',
-      bookingStatus: json['booking_status']?.toString() ?? '',
-      specialRequest: json['special_request']?.toString() ?? '',
+      bookingStatus:
+      json['booking_status']?.toString() ?? '',
+      specialRequest:
+      json['special_request']?.toString() ?? '',
       orderId: json['order_id']?.toString() ?? '',
-      grossAmount: (json['gross_amount'] as num?)?.toInt() ?? 0,
+      grossAmount:
+      (json['gross_amount'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -57,6 +64,7 @@ class CreatedPhotoBooking {
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
           (match) => '.',
     );
+
     return 'Rp$formatted';
   }
 }
@@ -64,6 +72,7 @@ class CreatedPhotoBooking {
 // ============================================
 // MODEL RESPONS CREATE BOOKING
 // ============================================
+
 class CreateBookingResult {
   final bool success;
   final String message;
@@ -79,9 +88,10 @@ class CreateBookingResult {
 }
 
 // ============================================
-// SERVICE CREATE BOOKING
+// SERVICE CREATE BOOKING - LARAVEL
 // POST /api/bookings
 // ============================================
+
 class BookingCreateService {
   BookingCreateService._();
 
@@ -91,8 +101,12 @@ class BookingCreateService {
     required String startTime,
     required String specialRequest,
   }) async {
-    // 1. Ambil token login yang sudah disimpan.
+    // ========================================
+    // 1. AMBIL TOKEN LOGIN
+    // ========================================
+
     String? token;
+
     try {
       token = await SessionStorage.getToken();
     } catch (_) {
@@ -103,25 +117,36 @@ class BookingCreateService {
       );
     }
 
-    // 2. Validasi token.
-    if (token == null || token.isEmpty) {
+    // ========================================
+    // 2. VALIDASI TOKEN LARAVEL SANCTUM
+    // ========================================
+
+    if (token == null || token.trim().isEmpty) {
       return const CreateBookingResult(
         success: false,
-        message: 'Sesi login tidak ditemukan. Silakan login kembali.',
+        message:
+        'Sesi login tidak ditemukan. '
+            'Silakan login kembali.',
         statusCode: 401,
       );
     }
 
-    final validToken = RegExp(r'^[a-fA-F0-9]{64}$');
+    final validToken = RegExp(r'^\d+\|[a-fA-F0-9]{40}$');
+
     if (!validToken.hasMatch(token)) {
       return const CreateBookingResult(
         success: false,
-        message: 'Format token login tidak valid. Silakan login kembali.',
+        message:
+        'Format token Laravel tidak valid. '
+            'Silakan login kembali.',
         statusCode: 401,
       );
     }
 
-    // 3. Siapkan data booking.
+    // ========================================
+    // 3. SIAPKAN DATA BOOKING
+    // ========================================
+
     final requestBody = jsonEncode({
       'package_id': packageId,
       'date': date,
@@ -129,11 +154,14 @@ class BookingCreateService {
       'special_request': specialRequest,
     });
 
-    // 4. Kirim booking ke Go API.
+    // ========================================
+    // 4. KIRIM BOOKING KE LARAVEL
+    // ========================================
+
     try {
       final response = await http
           .post(
-        Uri.parse('${ApiConfig.baseUrl}/api/bookings'),
+        Uri.parse(ApiConfig.bookings),
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
@@ -143,49 +171,71 @@ class BookingCreateService {
       )
           .timeout(const Duration(seconds: 20));
 
-      // 5. Baca respons JSON.
+      // ======================================
+      // 5. BACA RESPONS JSON
+      // ======================================
+
       Map<String, dynamic> responseData;
+
       try {
         final decoded = jsonDecode(response.body);
+
         if (decoded is! Map<String, dynamic>) {
           return CreateBookingResult(
             success: false,
-            message: 'Format respons server tidak sesuai.',
+            message:
+            'Format respons server tidak sesuai.',
             statusCode: response.statusCode,
           );
         }
+
         responseData = decoded;
       } on FormatException {
         return CreateBookingResult(
           success: false,
-          message: 'Server mengirim respons yang tidak valid.',
+          message:
+          'Server mengirim respons yang tidak valid.',
           statusCode: response.statusCode,
         );
       }
 
-      final message = responseData['message']?.toString() ??
-          'Terjadi kesalahan saat memproses booking.';
+      final message =
+          responseData['message']?.toString() ??
+              'Terjadi kesalahan saat memproses booking.';
 
-      // 6. Penanganan booking berhasil.
-      if (response.statusCode == 201 && responseData['success'] == true) {
+      // ======================================
+      // 6. BOOKING BERHASIL
+      // ======================================
+
+      if (response.statusCode == 201 &&
+          responseData['success'] == true) {
         try {
           final bookingData = responseData['booking'];
+
           if (bookingData is! Map<String, dynamic>) {
             return const CreateBookingResult(
               success: false,
-              message: 'Booking mungkin sudah dibuat, tetapi detail respons tidak lengkap. Periksa riwayat booking sebelum mencoba lagi.',
+              message:
+              'Booking mungkin sudah dibuat, tetapi '
+                  'detail respons tidak lengkap. '
+                  'Periksa riwayat booking sebelum mencoba lagi.',
               statusCode: 201,
             );
           }
 
-          final booking = CreatedPhotoBooking.fromJson(bookingData);
+          final booking =
+          CreatedPhotoBooking.fromJson(bookingData);
 
-          // Informasi pembayaran wajib dikirim oleh backend.
-          // Jangan menampilkan nominal Rp0 atau kode pesanan kosong.
-          if (booking.orderId.isEmpty || booking.grossAmount <= 0) {
+          // Informasi pembayaran harus tersedia.
+          // Jangan tampilkan order_id kosong atau Rp0.
+          if (booking.orderId.isEmpty ||
+              booking.grossAmount <= 0) {
             return const CreateBookingResult(
               success: false,
-              message: 'Booking mungkin sudah dibuat, tetapi informasi pembayaran belum lengkap. Periksa riwayat booking sebelum mencoba lagi.',
+              message:
+              'Booking mungkin sudah dibuat, tetapi '
+                  'informasi pembayaran belum lengkap. '
+                  'Periksa riwayat booking sebelum mencoba lagi.',
               statusCode: 201,
             );
           }
@@ -199,13 +249,19 @@ class BookingCreateService {
         } catch (_) {
           return const CreateBookingResult(
             success: false,
-            message: 'Booking mungkin sudah dibuat, tetapi data hasil tidak dapat dibaca. Periksa riwayat booking sebelum mencoba lagi.',
+            message:
+            'Booking mungkin sudah dibuat, tetapi '
+                'data hasil tidak dapat dibaca. '
+                'Periksa riwayat booking sebelum mencoba lagi.',
             statusCode: 201,
           );
         }
       }
 
-      // 7. Token tidak valid / kedaluwarsa.
+      // ======================================
+      // 7. TOKEN TIDAK VALID
+      // ======================================
+
       if (response.statusCode == 401) {
         return CreateBookingResult(
           success: false,
@@ -214,37 +270,70 @@ class BookingCreateService {
         );
       }
 
-      // 8. Slot sudah terisi.
-      if (response.statusCode == 409) {
+      // ======================================
+      // 8. SLOT TERISI / VALIDASI GAGAL
+      // ======================================
+
+      if (response.statusCode == 409 ||
+          response.statusCode == 422) {
         return CreateBookingResult(
           success: false,
           message: message,
-          statusCode: 409,
+          statusCode: response.statusCode,
         );
       }
 
-      // 9. Validasi data atau error lain.
+      // ======================================
+      // 9. ERROR LAIN DARI SERVER
+      // ======================================
+
       return CreateBookingResult(
         success: false,
         message: message,
         statusCode: response.statusCode,
       );
-    } on TimeoutException {
+    }
+
+    // ========================================
+    // 10. TIMEOUT
+    // ========================================
+
+    on TimeoutException {
       return const CreateBookingResult(
         success: false,
-        message: 'Permintaan terlalu lama. Booking mungkin sudah tersimpan. Periksa riwayat booking sebelum mencoba lagi.',
+        message:
+        'Permintaan terlalu lama. '
+            'Booking mungkin sudah tersimpan. '
+            'Periksa riwayat booking sebelum mencoba lagi.',
         statusCode: 0,
       );
-    } on SocketException {
+    }
+
+    // ========================================
+    // 11. KONEKSI TERPUTUS
+    // ========================================
+
+    on SocketException {
       return const CreateBookingResult(
         success: false,
-        message: 'Koneksi server terputus. Hasil booking belum dapat dipastikan. Jangan langsung mengirim ulang.',
+        message:
+        'Koneksi server terputus. '
+            'Hasil booking belum dapat dipastikan. '
+            'Jangan langsung mengirim ulang.',
         statusCode: 0,
       );
-    } catch (_) {
+    }
+
+    // ========================================
+    // 12. ERROR TIDAK TERDUGA
+    // ========================================
+
+    catch (_) {
       return const CreateBookingResult(
         success: false,
-        message: 'Tidak dapat memastikan hasil booking. Periksa riwayat booking sebelum mencoba lagi.',
+        message:
+        'Tidak dapat memastikan hasil booking. '
+            'Periksa riwayat booking sebelum mencoba lagi.',
         statusCode: 0,
       );
     }

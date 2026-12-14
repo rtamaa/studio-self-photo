@@ -8,17 +8,42 @@ class StoreBookingRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return auth()->check();
+        return $this->user() !== null;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        // Flutter menggunakan 'date',
+        // sedangkan database menggunakan 'booking_date'.
+        if ($this->has('date') && !$this->has('booking_date')) {
+            $this->merge([
+                'booking_date' => $this->input('date'),
+            ]);
+        }
     }
 
     public function rules(): array
     {
         return [
-            'package_id' => ['required', 'integer', 'exists:packages,id'],
-            'booking_date' => ['required', 'date', 'after_or_equal:today'],
-            'start_time' => ['required', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],
-            'end_time' => ['required', 'regex:/^\d{2}:\d{2}(:\d{2})?$/'],
-            'special_request' => ['nullable', 'string', 'max:1000'],
+            'package_id' => [
+                'required',
+                'integer',
+                'exists:packages,id',
+            ],
+            'booking_date' => [
+                'required',
+                'date_format:Y-m-d',
+                'after_or_equal:today',
+            ],
+            'start_time' => [
+                'required',
+                'date_format:H:i',
+            ],
+            'special_request' => [
+                'nullable',
+                'string',
+                'max:1000',
+            ],
         ];
     }
 
@@ -29,14 +54,11 @@ class StoreBookingRequest extends FormRequest
             'package_id.exists' => 'Paket tidak ditemukan.',
 
             'booking_date.required' => 'Tanggal booking wajib diisi.',
-            'booking_date.date' => 'Format tanggal booking tidak valid.',
+            'booking_date.date_format' => 'Format tanggal harus YYYY-MM-DD.',
             'booking_date.after_or_equal' => 'Tanggal booking tidak boleh sebelum hari ini.',
 
             'start_time.required' => 'Jam mulai wajib diisi.',
-            'start_time.regex' => 'Format jam mulai harus HH:MM, contoh 09:00.',
-
-            'end_time.required' => 'Jam selesai wajib diisi.',
-            'end_time.regex' => 'Format jam selesai harus HH:MM, contoh 10:00.',
+            'start_time.date_format' => 'Format jam mulai harus HH:MM.',
 
             'special_request.max' => 'Permintaan khusus maksimal 1000 karakter.',
         ];

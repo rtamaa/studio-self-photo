@@ -9,8 +9,9 @@ import 'api_config.dart';
 import 'session_storage.dart';
 
 // ============================================
-// MODEL DATA RIWAYAT BOOKING DARI GO API
+// MODEL DATA RIWAYAT BOOKING DARI LARAVEL API
 // ============================================
+
 class CustomerBookingHistory {
   final int id;
   final int packageId;
@@ -41,8 +42,9 @@ class CustomerBookingHistory {
   });
 
   // ==========================================
-  // MEMBACA DATA JSON DARI GO API
+  // MEMBACA DATA JSON DARI LARAVEL API
   // ==========================================
+
   factory CustomerBookingHistory.fromJson(
       Map<String, dynamic> json,
       ) {
@@ -67,8 +69,10 @@ class CustomerBookingHistory {
       bookingDate: json['booking_date']?.toString() ?? '',
       startTime: json['start_time']?.toString() ?? '',
       endTime: json['end_time']?.toString() ?? '',
-      bookingStatus: json['booking_status']?.toString() ?? '',
-      specialRequest: json['special_request']?.toString() ?? '',
+      bookingStatus:
+      json['booking_status']?.toString() ?? '',
+      specialRequest:
+      json['special_request']?.toString() ?? '',
       price: requiredInt('price'),
       createdAt: json['created_at']?.toString() ?? '',
     );
@@ -77,11 +81,13 @@ class CustomerBookingHistory {
   // ==========================================
   // KODE BOOKING
   // ==========================================
+
   String get code => '#$id';
 
   // ==========================================
   // NAMA PAKET
   // ==========================================
+
   String get displayPackageName {
     return packageName.startsWith('Paket ')
         ? packageName.substring(6)
@@ -91,6 +97,7 @@ class CustomerBookingHistory {
   // ==========================================
   // FORMAT HARGA RUPIAH
   // ==========================================
+
   String get priceText {
     final digits = price.toString();
     final buffer = StringBuffer();
@@ -107,8 +114,9 @@ class CustomerBookingHistory {
   }
 
   // ==========================================
-  // STATUS BOOKING SESUAI BRD DAN PRD
+  // STATUS BOOKING
   // ==========================================
+
   String get statusText {
     switch (bookingStatus) {
       case 'pending':
@@ -136,6 +144,7 @@ class CustomerBookingHistory {
   // ==========================================
   // FORMAT TANGGAL BAHASA INDONESIA
   // ==========================================
+
   String get dateText {
     final value = DateTime.tryParse(bookingDate);
 
@@ -176,6 +185,7 @@ class CustomerBookingHistory {
   // ==========================================
   // FORMAT JAM BOOKING
   // ==========================================
+
   String get timeText {
     return '${startTime.replaceAll(':', '.')}–'
         '${endTime.replaceAll(':', '.')} WIB';
@@ -184,6 +194,7 @@ class CustomerBookingHistory {
   // ==========================================
   // DURASI BOOKING
   // ==========================================
+
   String get durationText {
     final start = startTime.split(':');
     final end = endTime.split(':');
@@ -205,6 +216,7 @@ class CustomerBookingHistory {
 // ============================================
 // MODEL HASIL PERMINTAAN RIWAYAT BOOKING
 // ============================================
+
 class CustomerBookingHistoryResult {
   final bool success;
   final String message;
@@ -220,9 +232,10 @@ class CustomerBookingHistoryResult {
 }
 
 // ============================================
-// SERVICE RIWAYAT BOOKING
-// GET /api/my-bookings
+// SERVICE RIWAYAT BOOKING - LARAVEL
+// GET /api/bookings
 // ============================================
+
 class BookingHistoryService {
   BookingHistoryService._();
 
@@ -230,6 +243,7 @@ class BookingHistoryService {
     // ========================================
     // 1. AMBIL TOKEN LOGIN
     // ========================================
+
     String? token;
 
     try {
@@ -244,25 +258,28 @@ class BookingHistoryService {
     }
 
     // ========================================
-    // 2. VALIDASI TOKEN
+    // 2. VALIDASI TOKEN LARAVEL SANCTUM
     // ========================================
+
     if (token == null ||
-        !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(token)) {
+        !RegExp(r'^\d+\|[a-fA-F0-9]{40}$').hasMatch(token)) {
       return const CustomerBookingHistoryResult(
         success: false,
-        message: 'Sesi login tidak ditemukan. Silakan login kembali.',
+        message:
+        'Sesi login Laravel tidak valid. Silakan login kembali.',
         statusCode: 401,
         bookings: [],
       );
     }
 
     // ========================================
-    // 3. KIRIM PERMINTAAN KE GO API
+    // 3. KIRIM PERMINTAAN KE LARAVEL API
     // ========================================
+
     try {
       final response = await http
           .get(
-        Uri.parse('${ApiConfig.baseUrl}/api/my-bookings'),
+        Uri.parse(ApiConfig.myBookings),
         headers: {
           'Accept': 'application/json',
           'Authorization': 'Bearer $token',
@@ -273,6 +290,7 @@ class BookingHistoryService {
       // ======================================
       // 4. BACA RESPONS JSON
       // ======================================
+
       final decoded = jsonDecode(response.body);
 
       if (decoded is! Map<String, dynamic>) {
@@ -288,6 +306,7 @@ class BookingHistoryService {
       // ======================================
       // 5. PERIKSA STATUS RESPONS
       // ======================================
+
       if (response.statusCode != 200 ||
           decoded['success'] != true) {
         return CustomerBookingHistoryResult(
@@ -301,6 +320,7 @@ class BookingHistoryService {
       // ======================================
       // 6. AMBIL DAFTAR BOOKING
       // ======================================
+
       final raw = decoded['bookings'];
 
       if (raw is! List) {
@@ -322,6 +342,7 @@ class BookingHistoryService {
       // ======================================
       // 7. KEMBALIKAN HASIL KE FLUTTER
       // ======================================
+
       return CustomerBookingHistoryResult(
         success: true,
         message: message,
@@ -333,6 +354,7 @@ class BookingHistoryService {
     // ========================================
     // 8. PENANGANAN TIMEOUT
     // ========================================
+
     on TimeoutException {
       return const CustomerBookingHistoryResult(
         success: false,
@@ -347,11 +369,12 @@ class BookingHistoryService {
     // ========================================
     // 9. PENANGANAN KONEKSI
     // ========================================
+
     on SocketException {
       return const CustomerBookingHistoryResult(
         success: false,
         message:
-        'Tidak dapat terhubung ke server Go API.',
+        'Tidak dapat terhubung ke server Laravel.',
         statusCode: 0,
         bookings: [],
       );
@@ -360,6 +383,7 @@ class BookingHistoryService {
     // ========================================
     // 10. PENANGANAN ERROR LAIN
     // ========================================
+
     catch (_) {
       return const CustomerBookingHistoryResult(
         success: false,

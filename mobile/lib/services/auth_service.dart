@@ -1,3 +1,4 @@
+
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -8,6 +9,7 @@ import 'session_storage.dart';
 // ============================================
 // HASIL PERMINTAAN API
 // ============================================
+
 class AuthResult {
   final bool success;
   final String message;
@@ -25,8 +27,9 @@ class AuthResult {
 }
 
 // ============================================
-// SERVICE AUTENTIKASI FLUTTER
+// SERVICE AUTENTIKASI FLUTTER - LARAVEL
 // ============================================
+
 class AuthService {
   AuthService._();
 
@@ -36,6 +39,7 @@ class AuthService {
   // 1. REGISTRASI PELANGGAN
   // POST /api/register
   // ==========================================
+
   static Future<AuthResult> register({
     required String fullName,
     required String email,
@@ -48,6 +52,7 @@ class AuthService {
         Uri.parse(ApiConfig.register),
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
         },
         body: jsonEncode({
           'full_name': fullName.trim(),
@@ -63,25 +68,31 @@ class AuthService {
       if (data is! Map<String, dynamic>) {
         return const AuthResult(
           success: false,
-          message: 'Respons server tidak valid',
+          message: 'Respons server tidak valid.',
         );
       }
 
+      final bool registerBerhasil =
+          response.statusCode == 201 &&
+              data['success'] == true;
+
       return AuthResult(
-        success: response.statusCode == 201 &&
-            data['success'] == true,
+        success: registerBerhasil,
         message: data['message']?.toString() ??
-            'Tidak ada pesan dari server',
+            'Tidak ada pesan dari server.',
         userId: data['user_id'] is int
             ? data['user_id'] as int
+            : null,
+        user: data['user'] is Map<String, dynamic>
+            ? data['user'] as Map<String, dynamic>
             : null,
       );
     } catch (_) {
       return const AuthResult(
         success: false,
         message:
-        'Tidak dapat terhubung ke server. '
-            'Periksa koneksi dan backend Go.',
+        'Tidak dapat terhubung ke server Laravel. '
+            'Periksa koneksi internet dan backend.',
       );
     }
   }
@@ -90,6 +101,7 @@ class AuthService {
   // 2. LOGIN PELANGGAN
   // POST /api/login
   // ==========================================
+
   static Future<AuthResult> login({
     required String email,
     required String password,
@@ -100,6 +112,7 @@ class AuthService {
         Uri.parse(ApiConfig.login),
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
         },
         body: jsonEncode({
           'email': email.trim().toLowerCase(),
@@ -113,13 +126,11 @@ class AuthService {
       if (data is! Map<String, dynamic>) {
         return const AuthResult(
           success: false,
-          message: 'Respons server tidak valid',
+          message: 'Respons server tidak valid.',
         );
       }
 
-      // ======================================
-      // AMBIL TOKEN DARI RESPONS GO API
-      // ======================================
+      // Ambil token Sanctum dari respons Laravel.
       final session = data['session'];
 
       final bool loginBerhasil =
@@ -131,22 +142,29 @@ class AuthService {
           ? session['token']?.toString()
           : null;
 
-      // ======================================
-      // SIMPAN TOKEN SETELAH LOGIN BERHASIL
-      // ======================================
-      if (loginBerhasil &&
-          tokenLogin != null &&
-          tokenLogin.isNotEmpty) {
-        await SessionStorage.saveToken(tokenLogin);
+      // Login hanya dianggap berhasil apabila
+      // token Laravel berhasil diterima.
+      if (!loginBerhasil ||
+          tokenLogin == null ||
+          tokenLogin.isEmpty) {
+        return AuthResult(
+          success: false,
+          message: data['message']?.toString() ??
+              'Login gagal. Periksa email dan password.',
+        );
       }
 
-      // ======================================
-      // KEMBALIKAN HASIL LOGIN
-      // ======================================
+      // Simpan token Sanctum.
+      await SessionStorage.saveToken(tokenLogin);
+
       return AuthResult(
-        success: loginBerhasil,
+        success: true,
         message: data['message']?.toString() ??
-            'Tidak ada pesan dari server',
+            'Login berhasil.',
+        userId: data['user'] is Map<String, dynamic> &&
+            data['user']['id'] is int
+            ? data['user']['id'] as int
+            : null,
         user: data['user'] is Map<String, dynamic>
             ? data['user'] as Map<String, dynamic>
             : null,
@@ -156,30 +174,28 @@ class AuthService {
       return const AuthResult(
         success: false,
         message:
-        'Tidak dapat terhubung ke server. '
-            'Periksa koneksi dan backend Go.',
+        'Tidak dapat terhubung ke server Laravel. '
+            'Periksa koneksi internet dan backend.',
       );
     }
   }
 
   // ==========================================
-  // 3. PERIKSA SESI LOGIN TERSIMPAN
+  // 3. PERIKSA SESI LOGIN
   // GET /api/me
   // ==========================================
+
   static Future<AuthResult> checkSession() async {
     try {
       final token = await SessionStorage.getToken();
 
-      if (token == null || token.isEmpty) {
+      if (token == null || token.trim().isEmpty) {
         return const AuthResult(
           success: false,
-          message: 'Belum ada sesi login',
+          message: 'Belum ada sesi login.',
         );
       }
 
-      // ======================================
-      // VALIDASI TOKEN MELALUI GO API
-      // ======================================
       final response = await http
           .get(
         Uri.parse(ApiConfig.me),
@@ -190,46 +206,56 @@ class AuthService {
       )
           .timeout(_timeout);
 
+      // Token tidak berlaku.
+      if (response.statusCode == 401) {
+        await SessionStorage.clearToken();
+
+        return const AuthResult(
+          success: false,
+          message:
+          'Sesi login sudah berakhir. '
+              'Silakan login kembali.',
+        );
+      }
+
       final data = jsonDecode(response.body);
 
       if (data is! Map<String, dynamic>) {
         return const AuthResult(
           success: false,
-          message: 'Respons server tidak valid',
+          message: 'Respons server tidak valid.',
         );
       }
 
-      // ======================================
-      // SESI MASIH AKTIF
-      // ======================================
+      // Laravel /api/me mengembalikan user
+      // langsung, bukan di dalam field "user".
       if (response.statusCode == 200 &&
-          data['success'] == true &&
-          data['user'] is Map<String, dynamic>) {
+          data['id'] != null &&
+          data['email'] != null) {
         return AuthResult(
           success: true,
-          message: 'Sesi login masih aktif',
-          user: data['user'] as Map<String, dynamic>,
+          message: 'Sesi login masih aktif.',
+          userId: data['id'] is int
+              ? data['id'] as int
+              : null,
+          user: data,
           token: token,
         );
-      }
-
-      // ======================================
-      // TOKEN SUDAH TIDAK BERLAKU
-      // ======================================
-      if (response.statusCode == 401) {
-        await SessionStorage.clearToken();
       }
 
       return AuthResult(
         success: false,
         message: data['message']?.toString() ??
-            'Sesi login tidak valid',
+            'Gagal memeriksa sesi login.',
       );
     } catch (_) {
-      // Token tidak dihapus ketika server bermasalah.
+      // Jangan menghapus token apabila server
+      // sedang bermasalah.
       return const AuthResult(
         success: false,
-        message: 'Gagal memeriksa sesi login',
+        message:
+        'Gagal memeriksa sesi login. '
+            'Periksa koneksi ke server Laravel.',
       );
     }
   }
@@ -237,18 +263,14 @@ class AuthService {
   // ==========================================
   // 4. UPDATE PROFIL PELANGGAN
   // PUT /api/me
-  //
-  // Flutter -> Go API -> MariaDB
   // ==========================================
+
   static Future<AuthResult> updateProfile({
     required String fullName,
     required String email,
     required String whatsapp,
   }) async {
     try {
-      // ======================================
-      // AMBIL TOKEN LOGIN
-      // ======================================
       final token = await SessionStorage.getToken();
 
       if (token == null || token.isEmpty) {
@@ -260,9 +282,6 @@ class AuthService {
         );
       }
 
-      // ======================================
-      // KIRIM DATA UPDATE KE GO API
-      // ======================================
       final response = await http
           .put(
         Uri.parse(ApiConfig.me),
@@ -279,46 +298,38 @@ class AuthService {
       )
           .timeout(_timeout);
 
-      // ======================================
-      // BACA RESPONS SERVER
-      // ======================================
+      if (response.statusCode == 401) {
+        await SessionStorage.clearToken();
+
+        return const AuthResult(
+          success: false,
+          message:
+          'Sesi login sudah berakhir. '
+              'Silakan login kembali.',
+        );
+      }
+
       final data = jsonDecode(response.body);
 
       if (data is! Map<String, dynamic>) {
         return const AuthResult(
           success: false,
-          message: 'Respons server tidak valid',
+          message: 'Respons server tidak valid.',
         );
       }
 
-      // ======================================
-      // SESI TIDAK VALID
-      // ======================================
-      if (response.statusCode == 401) {
-        await SessionStorage.clearToken();
-
-        return AuthResult(
-          success: false,
-          message: data['message']?.toString() ??
-              'Sesi login sudah berakhir. '
-                  'Silakan login kembali.',
-        );
-      }
-
-      // ======================================
-      // PERIKSA HASIL UPDATE PROFIL
-      // ======================================
       final bool updateBerhasil =
           response.statusCode == 200 &&
               data['success'] == true;
 
-      // ======================================
-      // KEMBALIKAN DATA TERBARU
-      // ======================================
       return AuthResult(
         success: updateBerhasil,
         message: data['message']?.toString() ??
-            'Tidak ada pesan dari server',
+            'Tidak ada pesan dari server.',
+        userId: data['user'] is Map<String, dynamic> &&
+            data['user']['id'] is int
+            ? data['user']['id'] as int
+            : null,
         user: data['user'] is Map<String, dynamic>
             ? data['user'] as Map<String, dynamic>
             : null,
@@ -328,7 +339,7 @@ class AuthService {
       return const AuthResult(
         success: false,
         message:
-        'Gagal menghubungi Go API. '
+        'Gagal menghubungi server Laravel. '
             'Periksa koneksi internet dan backend.',
       );
     }
@@ -337,14 +348,10 @@ class AuthService {
   // ==========================================
   // 5. LOGOUT PELANGGAN
   // POST /api/logout
-  //
-  // Flutter -> Go API -> user_sessions
   // ==========================================
+
   static Future<AuthResult> logout() async {
     try {
-      // ======================================
-      // AMBIL TOKEN LOGIN YANG TERSIMPAN
-      // ======================================
       final token = await SessionStorage.getToken();
 
       if (token == null || token.isEmpty) {
@@ -354,9 +361,6 @@ class AuthService {
         );
       }
 
-      // ======================================
-      // KIRIM PERMINTAAN LOGOUT KE GO API
-      // ======================================
       final response = await http
           .post(
         Uri.parse(ApiConfig.logout),
@@ -368,35 +372,7 @@ class AuthService {
       )
           .timeout(_timeout);
 
-      // ======================================
-      // BACA RESPONS DARI SERVER
-      // ======================================
-      final data = jsonDecode(response.body);
-
-      if (data is! Map<String, dynamic>) {
-        return const AuthResult(
-          success: false,
-          message: 'Respons logout dari server tidak valid.',
-        );
-      }
-
-      // ======================================
-      // LOGOUT BERHASIL
-      // ======================================
-      if (response.statusCode == 200 &&
-          data['success'] == true) {
-        await SessionStorage.clearToken();
-
-        return AuthResult(
-          success: true,
-          message: data['message']?.toString() ??
-              'Logout berhasil.',
-        );
-      }
-
-      // ======================================
-      // TOKEN SUDAH TIDAK BERLAKU
-      // ======================================
+      // Token sudah tidak aktif.
       if (response.statusCode == 401) {
         await SessionStorage.clearToken();
 
@@ -408,22 +384,38 @@ class AuthService {
         );
       }
 
-      // ======================================
-      // LOGOUT GAGAL DI SERVER
-      // ======================================
+      final data = jsonDecode(response.body);
+
+      if (data is! Map<String, dynamic>) {
+        return const AuthResult(
+          success: false,
+          message: 'Respons logout dari server tidak valid.',
+        );
+      }
+
+      if (response.statusCode == 200 &&
+          data['success'] == true) {
+        await SessionStorage.clearToken();
+
+        return AuthResult(
+          success: true,
+          message: data['message']?.toString() ??
+              'Logout berhasil.',
+        );
+      }
+
       return AuthResult(
         success: false,
         message: data['message']?.toString() ??
             'Logout gagal diproses.',
       );
     } catch (_) {
-      // Jika server tidak dapat dihubungi,
-      // token tetap disimpan agar logout
-      // bisa dicoba kembali.
+      // Token tetap disimpan saat server gagal,
+      // sehingga logout dapat dicoba kembali.
       return const AuthResult(
         success: false,
         message:
-        'Gagal menghubungi server. '
+        'Gagal menghubungi server Laravel. '
             'Silakan coba logout kembali.',
       );
     }
@@ -431,18 +423,14 @@ class AuthService {
 
   // ==========================================
   // 6. GANTI PASSWORD PELANGGAN
-  // PUT /api/password
-  //
-  // Flutter -> Go API -> MariaDB
+  // PUT /api/me/password
   // ==========================================
+
   static Future<AuthResult> changePassword({
     required String currentPassword,
     required String newPassword,
   }) async {
     try {
-      // ======================================
-      // AMBIL TOKEN LOGIN
-      // ======================================
       final token = await SessionStorage.getToken();
 
       if (token == null || token.isEmpty) {
@@ -454,13 +442,12 @@ class AuthService {
         );
       }
 
-      // ======================================
-      // VALIDASI AWAL
-      // ======================================
+      // Validasi password.
       if (currentPassword.isEmpty || newPassword.isEmpty) {
         return const AuthResult(
           success: false,
-          message: 'Password saat ini dan password baru wajib diisi.',
+          message:
+          'Password saat ini dan password baru wajib diisi.',
         );
       }
 
@@ -481,16 +468,15 @@ class AuthService {
       if (currentPassword == newPassword) {
         return const AuthResult(
           success: false,
-          message: 'Password baru harus berbeda dari password lama.',
+          message:
+          'Password baru harus berbeda dari password lama.',
         );
       }
 
-      // ======================================
-      // KIRIM PASSWORD KE GO API
-      // ======================================
+      // Kirim ke Laravel.
       final response = await http
           .put(
-        Uri.parse('${ApiConfig.baseUrl}/api/password'),
+        Uri.parse(ApiConfig.changePassword),
         headers: {
           'Authorization': 'Bearer $token',
           'Content-Type': 'application/json',
@@ -498,14 +484,23 @@ class AuthService {
         },
         body: jsonEncode({
           'current_password': currentPassword,
-          'new_password': newPassword,
+          'password': newPassword,
+          'password_confirmation': newPassword,
         }),
       )
           .timeout(_timeout);
 
-      // ======================================
-      // BACA RESPONS GO API
-      // ======================================
+      if (response.statusCode == 401) {
+        await SessionStorage.clearToken();
+
+        return const AuthResult(
+          success: false,
+          message:
+          'Sesi login sudah berakhir. '
+              'Silakan login kembali.',
+        );
+      }
+
       final data = jsonDecode(response.body);
 
       if (data is! Map<String, dynamic>) {
@@ -515,52 +510,28 @@ class AuthService {
         );
       }
 
-      // ======================================
-      // SESI LOGIN SUDAH TIDAK VALID
-      // ======================================
-      if (response.statusCode == 401) {
-        await SessionStorage.clearToken();
-
-        return AuthResult(
-          success: false,
-          message: data['message']?.toString() ??
-              'Sesi login sudah berakhir. '
-                  'Silakan login kembali.',
-        );
-      }
-
-      // ======================================
-      // GANTI PASSWORD BERHASIL
-      // ======================================
       if (response.statusCode == 200 &&
           data['success'] == true) {
-        // Backend sudah mencabut sesi akun.
-        // Hapus token lokal supaya wajib login lagi.
-        await SessionStorage.clearToken();
-
+        // Laravel saat ini tidak otomatis
+        // menghapus token setelah ganti password.
         return AuthResult(
           success: true,
           message: data['message']?.toString() ??
-              'Password berhasil diganti. '
-                  'Silakan login kembali.',
+              'Password berhasil diganti.',
+          token: token,
         );
       }
 
-      // ======================================
-      // GANTI PASSWORD GAGAL
-      // ======================================
       return AuthResult(
         success: false,
         message: data['message']?.toString() ??
             'Gagal mengganti password.',
       );
     } catch (_) {
-      // Jangan menghapus token jika server
-      // tidak dapat dihubungi.
       return const AuthResult(
         success: false,
         message:
-        'Gagal menghubungi Go API. '
+        'Gagal menghubungi server Laravel. '
             'Periksa koneksi dan coba kembali.',
       );
     }

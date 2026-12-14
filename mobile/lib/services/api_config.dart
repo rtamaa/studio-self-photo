@@ -1,12 +1,24 @@
+
 class ApiConfig {
   ApiConfig._();
 
-  // Alamat backend Go dari Android Emulator.
-  static const String baseUrl = 'http://10.0.2.2:8080';
+  // Backend Laravel untuk Android Emulator.
+  static const String baseUrl = 'http://10.0.2.2:8000';
 
-  // Endpoint autentikasi pelanggan.
+  // ==========================================
+  // AUTENTIKASI PELANGGAN
+  // ==========================================
+
   static const String register = '$baseUrl/api/register';
   static const String login = '$baseUrl/api/login';
   static const String me = '$baseUrl/api/me';
   static const String logout = '$baseUrl/api/logout';
+  static const String changePassword = '$baseUrl/api/me/password';
+
+  // ==========================================
+  // BOOKING
+  // ==========================================
+
+  static const String bookings = '$baseUrl/api/bookings';
+  static const String myBookings = bookings;
 }
