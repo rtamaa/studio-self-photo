@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Storage;
 use App\Models\Room;
 
 class Package extends Model
@@ -12,11 +13,15 @@ class Package extends Model
         'slug',
         'description',
         'short_description',
+
+        // Foto paket yang diunggah admin
+        'image',
+
         'duration',
         'price',
         'max_people',
 
-        // NEW DISPLAY FIELDS
+        // Display fields
         'icon',
         'card_color',
         'is_popular',
@@ -25,27 +30,46 @@ class Package extends Model
         'sort_order',
     ];
 
+    // Tambahkan image_url pada respons JSON
+    protected $appends = [
+        'image_url',
+    ];
+
     // =========================
-    // RELATION (OPTION 1)
-    // 1 PACKAGE = 1 ROOM
+    // URL FOTO PAKET
+    // =========================
+    public function getImageUrlAttribute(): ?string
+    {
+        if (empty($this->image)) {
+            return null;
+        }
+
+        return url(Storage::disk('public')->url($this->image));
+    }
+
+    // =========================
+    // RELATION: 1 PACKAGE = 1 ROOM
     // =========================
     public function room()
     {
         return $this->belongsTo(Room::class);
     }
 
+    // =========================
+    // FORMAT HARGA
+    // =========================
     public function getFormattedPriceAttribute(): string
     {
         return 'Rp ' . number_format($this->price, 0, ',', '.');
     }
 
     // =========================
-    // 🔥 TAMBAHAN AMAN (FILAMENT SAFE ACCESS)
+    // SAFE ACCESSORS
     // =========================
 
     /**
-     * Safe accessor untuk nama room
-     * mencegah error jika room null
+     * Mengambil nama room dengan aman,
+     * termasuk ketika room belum tersedia.
      */
     public function getRoomNameAttribute(): string
     {
@@ -53,7 +77,8 @@ class Package extends Model
     }
 
     /**
-     * Safe accessor untuk room id (anti null crash di UI)
+     * Mengambil room ID tanpa error
+     * ketika nilainya null.
      */
     public function getRoomIdSafeAttribute()
     {
@@ -61,7 +86,7 @@ class Package extends Model
     }
 
     /**
-     * Scope untuk package aktif (opsional tapi aman)
+     * Scope untuk mengambil paket aktif.
      */
     public function scopeActive($query)
     {

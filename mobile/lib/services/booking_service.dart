@@ -21,6 +21,9 @@ class PhotoPackage {
   final String roomName;
   final bool isPopular;
 
+  // URL foto paket yang diunggah admin
+  final String? imageUrl;
+
   const PhotoPackage({
     required this.id,
     required this.name,
@@ -33,9 +36,12 @@ class PhotoPackage {
     required this.roomId,
     required this.roomName,
     required this.isPopular,
+    this.imageUrl,
   });
 
-  // Mengubah angka Laravel, baik int, double, maupun String.
+  // ==========================================
+  // KONVERSI DATA INTEGER
+  // ==========================================
   static int _toInt(dynamic value) {
     if (value is num) {
       return value.toInt();
@@ -48,7 +54,9 @@ class PhotoPackage {
     return 0;
   }
 
-  // Mendukung boolean dan nilai 0/1 dari Laravel.
+  // ==========================================
+  // KONVERSI DATA BOOLEAN
+  // ==========================================
   static bool _toBool(dynamic value) {
     if (value is bool) {
       return value;
@@ -60,18 +68,72 @@ class PhotoPackage {
 
     if (value is String) {
       final text = value.trim().toLowerCase();
+
       return text == 'true' || text == '1';
     }
 
     return false;
   }
 
+  // ==========================================
+  // MENYESUAIKAN URL FOTO DENGAN PLATFORM
+  // ==========================================
+  static String? _resolveImageUrl(dynamic value) {
+    final rawImageUrl = value?.toString().trim();
+
+    if (rawImageUrl == null || rawImageUrl.isEmpty) {
+      return null;
+    }
+
+    final imageUri = Uri.tryParse(rawImageUrl);
+    final apiUri = Uri.tryParse(ApiConfig.baseUrl);
+
+    if (imageUri == null || apiUri == null) {
+      return null;
+    }
+
+    // Laravel mengirim URL lengkap.
+    if (imageUri.hasScheme && imageUri.hasAuthority) {
+      // Host lokal perlu disesuaikan dengan platform Flutter.
+      const localHosts = {
+        '127.0.0.1',
+        'localhost',
+        '10.0.2.2',
+      };
+
+      if (localHosts.contains(imageUri.host)) {
+        return imageUri
+            .replace(
+          scheme: apiUri.scheme,
+          host: apiUri.host,
+          port: apiUri.port,
+        )
+            .toString();
+      }
+
+      // URL publik menggunakan alamat aslinya.
+      return rawImageUrl;
+    }
+
+    // Mendukung URL relatif, misalnya:
+    // /storage/packages/foto.jpg
+    if (rawImageUrl.startsWith('/')) {
+      return apiUri.resolve(rawImageUrl).toString();
+    }
+
+    return apiUri.resolve('/$rawImageUrl').toString();
+  }
+
+  // ==========================================
+  // MENGUBAH JSON LARAVEL MENJADI MODEL
+  // ==========================================
   factory PhotoPackage.fromJson(Map<String, dynamic> json) {
     final room = json['room'];
 
     String roomName = json['room_name']?.toString() ?? '';
 
-    // Jika Laravel mengirim relasi room, gunakan nama dari relasi.
+    // Jika Laravel mengirim relasi room,
+    // gunakan nama ruangan dari relasi tersebut.
     if (roomName.isEmpty && room is Map) {
       roomName = room['name']?.toString() ?? '';
     }
@@ -81,17 +143,24 @@ class PhotoPackage {
       name: json['name']?.toString() ?? '',
       slug: json['slug']?.toString() ?? '',
       description: json['description']?.toString() ?? '',
-      shortDescription: json['short_description']?.toString() ?? '',
+      shortDescription:
+      json['short_description']?.toString() ?? '',
       duration: _toInt(json['duration']),
       price: _toInt(json['price']),
       maxPeople: _toInt(json['max_people']),
       roomId: _toInt(json['room_id']),
       roomName: roomName,
       isPopular: _toBool(json['is_popular']),
+
+      // Membaca foto dari Laravel API
+      imageUrl: _resolveImageUrl(json['image_url']),
     );
   }
 
-  // Tampilkan Silver, Gold, Platinum seperti desain.
+  // ==========================================
+  // NAMA PAKET
+  // ==========================================
+  // Contoh: "Paket Silver" menjadi "Silver"
   String get displayName {
     return name.replaceFirst(
       RegExp(r'^Paket\s+', caseSensitive: false),
@@ -99,6 +168,10 @@ class PhotoPackage {
     );
   }
 
+  // ==========================================
+  // FORMAT HARGA
+  // ==========================================
+  // Contoh: 150000 menjadi Rp150.000
   String get formattedPrice {
     final digits = price.toString();
 
@@ -110,8 +183,14 @@ class PhotoPackage {
     return 'Rp$formatted';
   }
 
+  // ==========================================
+  // FORMAT DURASI
+  // ==========================================
   String get formattedDuration => '$duration menit';
 
+  // ==========================================
+  // FASILITAS / DESKRIPSI PAKET
+  // ==========================================
   String get feature {
     final plainText = description
         .replaceAll(RegExp(r'<[^>]*>'), ' ')
@@ -120,7 +199,9 @@ class PhotoPackage {
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
-    return plainText.isNotEmpty ? plainText : shortDescription;
+    return plainText.isNotEmpty
+        ? plainText
+        : shortDescription;
   }
 }
 
@@ -181,9 +262,16 @@ class BookingService {
         );
       }
 
-      // Laravel: { "message": "...", "data": [...] }
-      // Dukungan format lama untuk kompatibilitas sementara.
-      final rawPackages = decoded['data'] ?? decoded['packages'];
+      // Format Laravel:
+      // {
+      //   "message": "List paket berhasil diambil",
+      //   "data": [...]
+      // }
+
+      // Tetap mendukung format lama
+      // untuk menjaga kompatibilitas.
+      final rawPackages =
+          decoded['data'] ?? decoded['packages'];
 
       if (rawPackages is! List) {
         return const PackagesResult(
@@ -204,7 +292,9 @@ class BookingService {
 
       final packages = rawPackages.map((item) {
         if (item is! Map<String, dynamic>) {
-          throw const FormatException('Format data paket tidak valid.');
+          throw const FormatException(
+            'Format data paket tidak valid.',
+          );
         }
 
         return PhotoPackage.fromJson(item);
@@ -219,7 +309,8 @@ class BookingService {
     } on FormatException {
       return const PackagesResult(
         success: false,
-        message: 'Format data paket dari Laravel tidak valid.',
+        message:
+        'Format data paket dari Laravel tidak valid.',
         packages: [],
       );
     } catch (_) {

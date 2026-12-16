@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../theme/app_theme.dart';
 import '../../services/booking_create_service.dart';
+import '../../services/booking_service.dart';
 import '../../services/payment_settings_service.dart';
 import '../../widgets/customer_bottom_navigation.dart';
 import '../home/customer_home_screen.dart';
@@ -11,7 +12,7 @@ import '../profile/customer_profile_screen.dart';
 import 'booking_screen.dart';
 import 'booking_history_screen.dart';
 
-class BookingResultScreen extends StatelessWidget {
+class BookingResultScreen extends StatefulWidget {
   final CreatedPhotoBooking? booking;
   final String packageName;
   final DateTime? selectedDate;
@@ -31,53 +32,92 @@ class BookingResultScreen extends StatelessWidget {
     this.specialRequest,
   });
 
-  // =========================================
-  // DATA PAKET SEMENTARA
-  // =========================================
-  String get _package {
-    switch (packageName.toLowerCase()) {
-      case 'silver':
-        return 'Silver';
+  @override
+  State<BookingResultScreen> createState() => _BookingResultScreenState();
+}
 
-      case 'platinum':
-        return 'Platinum';
+class _BookingResultScreenState extends State<BookingResultScreen> {
+  CreatedPhotoBooking? get booking => widget.booking;
+  String get packageName => widget.packageName;
+  DateTime? get selectedDate => widget.selectedDate;
+  String get startTime => widget.startTime;
+  String? get customerName => widget.customerName;
+  String? get customerEmail => widget.customerEmail;
+  String? get specialRequest => widget.specialRequest;
 
-      case 'gold':
-      default:
-        return 'Gold';
-    }
+  PhotoPackage? _currentPackage;
+  bool _packageInfoLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentPackage();
   }
 
-  // Jumlah tagihan asli berasal dari payment draft pada Go API.
+  // Informasi katalog paket adalah informasi TERKINI.
+  // Jangan gunakan untuk mengganti nominal transaksi yang sudah tersimpan.
+  Future<void> _loadCurrentPackage() async {
+    final result = await BookingService.getPackages();
+    if (!mounted) return;
+
+    final sought = packageName.trim().toLowerCase()
+        .replaceFirst(RegExp(r'^paket\s+'), '');
+    PhotoPackage? found;
+    if (result.success) {
+      for (final item in result.packages) {
+        if (item.displayName.trim().toLowerCase() == sought ||
+            item.slug.toLowerCase() == 'paket-$sought' ||
+            item.name.trim().toLowerCase() == sought) {
+          found = item;
+          break;
+        }
+      }
+    }
+    setState(() {
+      _currentPackage = found;
+      _packageInfoLoading = false;
+    });
+  }
+
+  String get _package => _currentPackage?.displayName ??
+      packageName.trim().replaceFirst(RegExp(r'^Paket\s+', caseSensitive: false), '');
+
+  // Jumlah tagihan berasal dari data booking, BUKAN harga katalog saat ini.
   String get _price => booking?.formattedGrossAmount ?? 'Belum tersedia';
 
-  int get _durationMinutes {
-    switch (_package) {
-      case 'Silver':
-        return 20;
-
-      case 'Platinum':
-        return 60;
-
-      default:
-        return 40;
+  // Utamakan waktu mulai/akhir yang benar-benar tercatat untuk durasi booking.
+  int? get _durationMinutes {
+    if (booking != null) {
+      int? timeInMinutes(String time) {
+        final parts = time.replaceAll('.', ':').split(':');
+        if (parts.length < 2) return null;
+        final h = int.tryParse(parts[0]);
+        final m = int.tryParse(parts[1]);
+        if (h == null || m == null) return null;
+        return h * 60 + m;
+      }
+      final start = timeInMinutes(booking!.startTime);
+      final end = timeInMinutes(booking!.endTime);
+      if (start != null && end != null && end > start) {
+        return end - start;
+      }
     }
+    return _currentPackage?.duration;
   }
 
+  String get _durationText => _durationMinutes == null
+      ? 'Durasi belum tersedia'
+      : '${_durationMinutes!} menit';
+
+  // Deskripsi katalog mengikuti konten pada Home dan Detail Paket.
+  // Ini BUKAN snapshot fasilitas yang dijanjikan saat transaksi dibuat.
   String get _facilities {
-    switch (_package) {
-      case 'Silver':
-        return '5 hasil edit terbaik';
-
-      case 'Platinum':
-        return '15 hasil edit + album + 2 frame';
-
-      default:
-        return '10 hasil edit + 1 frame';
-    }
+    if (_packageInfoLoading) return 'Memuat informasi paket...';
+    final info = _currentPackage?.feature.trim() ?? '';
+    return info.isNotEmpty ? info : 'Informasi paket tidak tersedia';
   }
 
-  // Kode pesanan asli dari Go API.
+  // Kode pesanan asli dari data booking.
   String get _bookingCode => booking?.orderId ?? 'Belum ada pesanan';
 
   String get _bookingStatus {
@@ -160,8 +200,10 @@ class BookingResultScreen extends StatelessWidget {
       return startTime;
     }
 
+    if (_durationMinutes == null) return startTime;
+
     final totalEnd =
-        hour * 60 + minute + _durationMinutes;
+        hour * 60 + minute + _durationMinutes!;
 
     final endHour =
     ((totalEnd ~/ 60) % 24).toString().padLeft(2, '0');
@@ -360,7 +402,7 @@ class BookingResultScreen extends StatelessWidget {
 
                 _detailRow(
                   'Durasi',
-                  '$_durationMinutes menit',
+                  _durationText,
                 ),
 
                 _detailRow(
@@ -369,7 +411,7 @@ class BookingResultScreen extends StatelessWidget {
                 ),
 
                 _detailRow(
-                  'Fasilitas',
+                  'Info paket saat ini',
                   _facilities,
                 ),
 
@@ -432,7 +474,7 @@ class BookingResultScreen extends StatelessWidget {
   }
 
   // =========================================
-  // INFORMASI PEMBAYARAN DARI GO API
+  // INFORMASI PEMBAYARAN DARI LARAVEL
   // =========================================
   Widget _paymentInfoCard(BuildContext context) {
     if (booking == null || booking!.bookingStatus != 'pending') {
@@ -882,7 +924,7 @@ class BookingResultScreen extends StatelessWidget {
 
                       // PAKET DAN DURASI
                       Text(
-                        '$_package · $_durationMinutes menit',
+                        '$_package · $_durationText',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.bold,
@@ -892,6 +934,11 @@ class BookingResultScreen extends StatelessWidget {
 
                       const SizedBox(height: 5),
 
+                      const Text(
+                        'Informasi paket saat ini',
+                        style: TextStyle(fontSize: 10, color: AppColors.gray),
+                      ),
+                      const SizedBox(height: 4),
                       Text(
                         _facilities,
                         style: const TextStyle(

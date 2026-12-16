@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/auth_service.dart';
+import '../../services/booking_service.dart';
 import '../../services/booking_history_service.dart';
 import '../../services/review_service.dart';
 import '../../services/feedback_service.dart';
@@ -37,6 +38,9 @@ class CustomerHomeScreen extends StatefulWidget {
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   final int _selectedIndex = 0;
 
+  // Paket foto diambil satu kali saat halaman dibuka.
+  late Future<PackagesResult> _packagesFuture;
+
   // Data review dan kritik/saran terhubung ke Laravel.
   final TextEditingController _reviewController = TextEditingController();
   final TextEditingController _feedbackController = TextEditingController();
@@ -57,6 +61,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   @override
   void initState() {
     super.initState();
+    _packagesFuture = BookingService.getPackages();
     _loadReviewableBookings();
 
     final name = widget.fullName?.trim() ?? '';
@@ -70,6 +75,102 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     _reviewController.dispose();
     _feedbackController.dispose();
     super.dispose();
+  }
+
+  // =========================================
+  // PAKET FOTO DINAMIS DARI LARAVEL
+  // =========================================
+  Future<void> _refreshPackages() async {
+    final next = BookingService.getPackages();
+    setState(() {
+      _packagesFuture = next;
+    });
+    await next;
+  }
+
+  Widget _buildPackageMessage(String message, {bool canRetry = true}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.photo_camera_outlined,
+            size: 38,
+            color: AppColors.primary,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, color: AppColors.gray),
+          ),
+          if (canRetry) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () { _refreshPackages(); },
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba Lagi'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDynamicPackages() {
+    return FutureBuilder<PackagesResult>(
+      future: _packagesFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            ),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return _buildPackageMessage('Gagal memuat paket foto.');
+        }
+
+        final result = snapshot.data;
+        if (result == null || !result.success) {
+          return _buildPackageMessage(
+            result?.message ?? 'Gagal mengambil paket dari server.',
+          );
+        }
+
+        if (result.packages.isEmpty) {
+          return _buildPackageMessage(
+            'Belum ada paket foto yang tersedia.',
+            canRetry: false,
+          );
+        }
+
+        return Column(
+          children: result.packages.map((package) {
+            return PackageCard(
+              name: package.displayName,
+              price: package.formattedPrice,
+              duration: package.formattedDuration,
+              features: [package.feature],
+              imageUrl: package.imageUrl,
+              onDetailPressed: () {
+                _openPackageDetail(package.displayName);
+              },
+              onBookingPressed: _openBooking,
+            );
+          }).toList(),
+        );
+      },
+    );
   }
 
   // =========================================
@@ -1251,55 +1352,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                           const SizedBox(height: 18),
 
                           // =================================
-                          // SILVER
+                          // DAFTAR PAKET DARI LARAVEL API
                           // =================================
-                          PackageCard(
-                            name: 'Silver',
-                            price: 'Rp150.000',
-                            duration: '20 menit',
-                            features: const [
-                              '5 hasil edit terbaik',
-                            ],
-                            onDetailPressed: () {
-                              _openPackageDetail('Silver');
-                            },
-                            onBookingPressed: _openBooking,
-                          ),
-
-                          // =================================
-                          // GOLD
-                          // =================================
-                          PackageCard(
-                            name: 'Gold',
-                            price: 'Rp250.000',
-                            duration: '40 menit',
-                            features: const [
-                              '10 hasil edit terbaik',
-                              '1 frame foto',
-                            ],
-                            onDetailPressed: () {
-                              _openPackageDetail('Gold');
-                            },
-                            onBookingPressed: _openBooking,
-                          ),
-
-                          // =================================
-                          // PLATINUM
-                          // =================================
-                          PackageCard(
-                            name: 'Platinum',
-                            price: 'Rp350.000',
-                            duration: '60 menit',
-                            features: const [
-                              '15 hasil edit terbaik',
-                              '1 album foto',
-                              '2 frame foto',
-                            ],
-                            onDetailPressed: () {
-                              _openPackageDetail('Platinum');
-                            },
-                            onBookingPressed: _openBooking,
-                          ),
+                          _buildDynamicPackages(),
                         ],
                       ),
                     ),

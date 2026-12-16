@@ -1,42 +1,228 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_theme.dart';
+import '../../services/booking_service.dart';
+
 import 'booking_screen.dart';
 
-class BookingGuideScreen extends StatelessWidget {
+// ============================================
+// PANDUAN BOOKING STUDIO SELF-PHOTO
+// ============================================
+class BookingGuideScreen extends StatefulWidget {
   const BookingGuideScreen({super.key});
 
+  @override
+  State<BookingGuideScreen> createState() =>
+      _BookingGuideScreenState();
+}
+
+class _BookingGuideScreenState
+    extends State<BookingGuideScreen> {
+
   // =========================================
-  // INFORMASI PAKET
+  // DATA PAKET DARI LARAVEL API
   // =========================================
-  Widget _packageInfo(
-      String name,
-      String price,
-      String description,
-      ) {
+  late Future<PackagesResult> _packagesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _packagesFuture = BookingService.getPackages();
+  }
+
+  // =========================================
+  // MEMUAT ULANG DATA PAKET
+  // =========================================
+  void _refreshPackages() {
+    setState(() {
+      _packagesFuture = BookingService.getPackages();
+    });
+  }
+
+  // =========================================
+  // INFORMASI SATU PAKET
+  // =========================================
+  Widget _packageInfo(PhotoPackage package) {
+    final description = package.shortDescription
+        .trim()
+        .isNotEmpty
+        ? package.shortDescription.trim()
+        : package.feature;
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // NAMA DAN HARGA
           Text(
-            '$name · $price',
+            '${package.displayName} · '
+                '${package.formattedPrice}',
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
               color: AppColors.black,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            description,
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.gray,
-              height: 1.4,
-            ),
+
+          const SizedBox(height: 5),
+
+          // DURASI
+          Row(
+            children: [
+              const Icon(
+                Icons.schedule_outlined,
+                size: 14,
+                color: AppColors.primary,
+              ),
+
+              const SizedBox(width: 5),
+
+              Text(
+                package.formattedDuration,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.gray,
+                ),
+              ),
+            ],
           ),
+
+          if (description.isNotEmpty) ...[
+            const SizedBox(height: 5),
+
+            Text(
+              description,
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.gray,
+                height: 1.4,
+              ),
+            ),
+          ],
         ],
+      ),
+    );
+  }
+
+  // =========================================
+  // PESAN GAGAL MEMUAT DATA
+  // =========================================
+  Widget _packageError(String message) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.error_outline,
+              color: AppColors.primary,
+              size: 20,
+            ),
+
+            const SizedBox(width: 8),
+
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.gray,
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 12),
+
+        OutlinedButton.icon(
+          onPressed: _refreshPackages,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Coba Lagi'),
+        ),
+      ],
+    );
+  }
+
+  // =========================================
+  // DAFTAR PAKET DINAMIS DARI LARAVEL
+  // =========================================
+  Widget _buildPackageList() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: FutureBuilder<PackagesResult>(
+        future: _packagesFuture,
+        builder: (context, snapshot) {
+
+          // LOADING
+          if (snapshot.connectionState ==
+              ConnectionState.waiting) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(
+                  color: AppColors.primary,
+                ),
+              ),
+            );
+          }
+
+          // ERROR
+          if (snapshot.hasError) {
+            return _packageError(
+              'Terjadi kesalahan saat memuat paket.',
+            );
+          }
+
+          final result = snapshot.data;
+
+          if (result == null || !result.success) {
+            return _packageError(
+              result?.message ??
+                  'Gagal mengambil daftar paket.',
+            );
+          }
+
+          // DATA KOSONG
+          if (result.packages.isEmpty) {
+            return const Text(
+              'Belum ada paket foto tersedia.',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.gray,
+              ),
+            );
+          }
+
+          // DAFTAR PAKET DARI DATABASE
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final package in result.packages)
+                _packageInfo(package),
+
+              const SizedBox(height: 2),
+
+              const Text(
+                'Harga dan informasi paket mengikuti '
+                    'data terbaru dari studio.',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: AppColors.gray,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -66,7 +252,9 @@ class BookingGuideScreen extends StatelessWidget {
               ),
             ),
           ),
+
           const SizedBox(width: 8),
+
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -79,7 +267,9 @@ class BookingGuideScreen extends StatelessWidget {
                     color: AppColors.black,
                   ),
                 ),
+
                 const SizedBox(height: 8),
+
                 Text(
                   description,
                   style: const TextStyle(
@@ -88,6 +278,7 @@ class BookingGuideScreen extends StatelessWidget {
                     height: 1.5,
                   ),
                 ),
+
                 if (extra != null) ...[
                   const SizedBox(height: 12),
                   extra,
@@ -142,13 +333,16 @@ class BookingGuideScreen extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Halaman ${menuNames[index]} '
-              'akan dibuat pada tahap berikutnya.',
+          'Gunakan menu ${menuNames[index]} '
+              'melalui halaman utama.',
         ),
       ),
     );
   }
 
+  // =========================================
+  // TAMPILAN UTAMA
+  // =========================================
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -160,10 +354,12 @@ class BookingGuideScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: AppColors.white,
         elevation: 0,
+
         leading: Padding(
           padding: const EdgeInsets.all(8),
           child: IconButton(
-            onPressed: () => Navigator.maybePop(context),
+            onPressed: () =>
+                Navigator.maybePop(context),
             style: IconButton.styleFrom(
               backgroundColor: AppColors.lightPink,
               shape: RoundedRectangleBorder(
@@ -176,6 +372,7 @@ class BookingGuideScreen extends StatelessWidget {
             ),
           ),
         ),
+
         title: const Text(
           'Panduan Booking',
           style: TextStyle(
@@ -184,6 +381,7 @@ class BookingGuideScreen extends StatelessWidget {
             color: AppColors.black,
           ),
         ),
+
         actions: const [
           Padding(
             padding: EdgeInsets.only(right: 22),
@@ -203,6 +401,7 @@ class BookingGuideScreen extends StatelessWidget {
           width: double.infinity,
           height: double.infinity,
           color: AppColors.lightPink,
+
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(
               20,
@@ -210,6 +409,7 @@ class BookingGuideScreen extends StatelessWidget {
               20,
               32,
             ),
+
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -223,17 +423,22 @@ class BookingGuideScreen extends StatelessWidget {
                     color: const Color(0xFFF5BDD3),
                     borderRadius: BorderRadius.circular(18),
                   ),
+
                   child: const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment:
+                    CrossAxisAlignment.start,
                     children: [
                       Icon(
                         Icons.event_available_outlined,
                         color: AppColors.black,
                         size: 30,
                       ),
+
                       SizedBox(height: 22),
+
                       Text(
-                        'Dari pilih paket\nsampai jepret!',
+                        'Dari pilih paket\n'
+                            'sampai jepret!',
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
@@ -241,7 +446,9 @@ class BookingGuideScreen extends StatelessWidget {
                           height: 1.2,
                         ),
                       ),
+
                       SizedBox(height: 12),
+
                       Text(
                         'Ikuti langkah sederhana ini '
                             'untuk sesi fotomu.',
@@ -266,35 +473,9 @@ class BookingGuideScreen extends StatelessWidget {
                   'Pilih paket yang sesuai dengan '
                       'kebutuhanmu. Ruangan akan ditetapkan '
                       'otomatis berdasarkan paket yang dipilih.',
-                  extra: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(15),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _packageInfo(
-                          'Silver',
-                          'Rp150.000',
-                          '20 menit · 5 hasil edit terbaik',
-                        ),
-                        _packageInfo(
-                          'Gold',
-                          'Rp250.000',
-                          '40 menit · 10 hasil edit + 1 frame',
-                        ),
-                        _packageInfo(
-                          'Platinum',
-                          'Rp350.000',
-                          '60 menit · 15 hasil edit + '
-                              'album + 2 frame',
-                        ),
-                      ],
-                    ),
-                  ),
+
+                  // DATA PAKET DARI LARAVEL
+                  extra: _buildPackageList(),
                 ),
 
                 // =================================
@@ -407,14 +588,17 @@ class BookingGuideScreen extends StatelessWidget {
                 // INFORMASI KEBIJAKAN
                 // =================================
                 const Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment:
+                  CrossAxisAlignment.start,
                   children: [
                     Icon(
                       Icons.info_outline,
                       color: AppColors.primary,
                       size: 20,
                     ),
+
                     SizedBox(width: 10),
+
                     Expanded(
                       child: Text(
                         'Booking Dikonfirmasi tidak dapat '
@@ -441,15 +625,20 @@ class BookingGuideScreen extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   height: 50,
+
                   child: FilledButton(
-                    onPressed: () => _goToBooking(context),
+                    onPressed: () =>
+                        _goToBooking(context),
+
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.black,
                       foregroundColor: AppColors.white,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
+                        borderRadius:
+                        BorderRadius.circular(11),
                       ),
                     ),
+
                     child: const Text(
                       'Booking Sekarang',
                       style: TextStyle(
@@ -478,30 +667,41 @@ class BookingGuideScreen extends StatelessWidget {
             ),
           ),
         ),
+
         child: SafeArea(
           top: false,
+
           child: NavigationBar(
             backgroundColor: AppColors.white,
             indicatorColor: AppColors.lightPink,
             selectedIndex: 1,
+
             onDestinationSelected: (index) =>
                 _onNavigationTapped(context, index),
+
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined),
                 selectedIcon: Icon(Icons.home),
                 label: 'Beranda',
               ),
+
               NavigationDestination(
-                icon: Icon(Icons.calendar_month_outlined),
-                selectedIcon: Icon(Icons.calendar_month),
+                icon: Icon(
+                  Icons.calendar_month_outlined,
+                ),
+                selectedIcon: Icon(
+                  Icons.calendar_month,
+                ),
                 label: 'Booking',
               ),
+
               NavigationDestination(
                 icon: Icon(Icons.history),
                 selectedIcon: Icon(Icons.history),
                 label: 'Riwayat',
               ),
+
               NavigationDestination(
                 icon: Icon(Icons.person_outline),
                 selectedIcon: Icon(Icons.person),

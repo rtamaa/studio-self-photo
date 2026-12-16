@@ -66,6 +66,25 @@ class PackageResource extends Resource
                         Forms\Components\Textarea::make('short_description')
                             ->rows(2),
 
+                        // FOTO PAKET - KHUSUS ADMIN
+                        Forms\Components\FileUpload::make('image')
+                            ->label('Foto Paket')
+                            ->image()
+                            ->acceptedFileTypes([
+                                'image/jpeg',
+                                'image/png',
+                                'image/webp',
+                            ])
+                            ->disk('public')
+                            ->directory('packages')
+                            ->visibility('public')
+                            ->maxSize(2048)
+                            ->imagePreviewHeight('200')
+                            ->helperText(
+                                'Unggah satu foto paket. JPG, PNG, atau WebP. Maksimal 2 MB.'
+                            )
+                            ->columnSpanFull(),
+
                         Forms\Components\Toggle::make('is_active')
                             ->label('Aktif')
                             ->default(true),
@@ -77,6 +96,13 @@ class PackageResource extends Resource
     {
         return $table
             ->columns([
+                // THUMBNAIL FOTO PAKET
+                Tables\Columns\ImageColumn::make('image')
+                    ->label('Foto')
+                    ->disk('public')
+                    ->square()
+                    ->size(60),
+
                 Tables\Columns\TextColumn::make('name')
                     ->searchable()
                     ->sortable(),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/app_theme.dart';
+import '../../services/booking_service.dart';
 import '../../widgets/customer_bottom_navigation.dart';
 
 import '../auth/login_screen.dart';
@@ -11,11 +12,15 @@ import 'booking_screen.dart';
 import 'booking_history_screen.dart';
 import 'booking_schedule_screen.dart';
 
-class PackageDetailScreen extends StatelessWidget {
+// ============================================
+// DETAIL PAKET FOTO
+// DATA DIAMBIL DARI LARAVEL API
+// ============================================
+class PackageDetailScreen extends StatefulWidget {
   final String packageName;
 
-  // true  = dibuka pengunjung sebelum login
-  // false = dibuka pelanggan yang sudah login
+  // true  = pengunjung belum login
+  // false = pelanggan sudah login
   final bool isPublicVisitor;
 
   const PackageDetailScreen({
@@ -24,52 +29,62 @@ class PackageDetailScreen extends StatelessWidget {
     this.isPublicVisitor = false,
   });
 
-  // =========================================
-  // DATA DETAIL PAKET SEMENTARA
-  // =========================================
-  Map<String, dynamic> get _packageData {
-    switch (packageName.toLowerCase()) {
-      case 'silver':
-        return {
-          'name': 'Silver',
-          'price': 'Rp150.000',
-          'duration': '20 menit',
-          'description':
-          'Paket Silver untuk mengabadikan momen spesial '
-              'bersama orang tersayang.',
-          'features': [
-            '5 hasil edit terbaik',
-          ],
-        };
+  @override
+  State<PackageDetailScreen> createState() =>
+      _PackageDetailScreenState();
+}
 
-      case 'platinum':
-        return {
-          'name': 'Platinum',
-          'price': 'Rp350.000',
-          'duration': '60 menit',
-          'description':
-          'Paket Platinum untuk pengalaman self-photo '
-              'yang lebih lengkap dan istimewa.',
-          'features': [
-            '15 hasil edit',
-            'Album + 2 frame',
-          ],
-        };
+class _PackageDetailScreenState
+    extends State<PackageDetailScreen> {
 
-      case 'gold':
-      default:
-        return {
-          'name': 'Gold',
-          'price': 'Rp250.000',
-          'duration': '40 menit sesi foto',
-          'description':
-          'Waktu lebih leluasa untuk berekspresi '
-              'dan memilih momen favoritmu.',
-          'features': [
-            '10 hasil edit + 1 frame',
-          ],
-        };
+  late Future<PackagesResult> _packagesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _packagesFuture = BookingService.getPackages();
+  }
+
+  // =========================================
+  // CARI PAKET BERDASARKAN NAMA / SLUG
+  // =========================================
+  PhotoPackage? _findPackage(
+      List<PhotoPackage> packages,
+      ) {
+    final requested = widget.packageName
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^paket\s+'), '');
+
+    for (final package in packages) {
+      final displayName =
+      package.displayName.trim().toLowerCase();
+
+      final fullName =
+      package.name.trim().toLowerCase();
+
+      final slug = package.slug
+          .trim()
+          .toLowerCase()
+          .replaceFirst(RegExp(r'^paket-'), '');
+
+      if (displayName == requested ||
+          fullName == requested ||
+          slug == requested) {
+        return package;
+      }
     }
+
+    return null;
+  }
+
+  // =========================================
+  // REFRESH DATA
+  // =========================================
+  void _refreshPackage() {
+    setState(() {
+      _packagesFuture = BookingService.getPackages();
+    });
   }
 
   // =========================================
@@ -87,24 +102,20 @@ class PackageDetailScreen extends StatelessWidget {
   // =========================================
   // PESAN SEKARANG
   // =========================================
-  void _onBookingPressed(BuildContext context) {
-    // Jika datang dari Beranda Publik,
-    // pengguna harus login terlebih dahulu.
-    if (isPublicVisitor) {
+  void _onBookingPressed(
+      BuildContext context,
+      PhotoPackage package,
+      ) {
+    if (widget.isPublicVisitor) {
       _openLogin(context);
       return;
     }
-
-    // Pelanggan yang sudah login dapat
-    // melanjutkan ke pemilihan jadwal.
-    final String selectedPackage =
-    _packageData['name'] as String;
 
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => BookingScheduleScreen(
-          initialPackage: selectedPackage,
+          initialPackage: package.displayName,
         ),
       ),
     );
@@ -117,12 +128,8 @@ class PackageDetailScreen extends StatelessWidget {
       BuildContext context,
       int index,
       ) {
-    // =====================================
-    // PENGUNJUNG PUBLIK
-    // =====================================
-    if (isPublicVisitor) {
-      // BERANDA:
-      // Kembali ke halaman publik sebelumnya.
+    // PENGUNJUNG BELUM LOGIN
+    if (widget.isPublicVisitor) {
       if (index == 0) {
         Navigator.popUntil(
           context,
@@ -131,15 +138,11 @@ class PackageDetailScreen extends StatelessWidget {
         return;
       }
 
-      // BOOKING, RIWAYAT, PROFIL:
-      // Pengunjung harus login dahulu.
       _openLogin(context);
       return;
     }
 
-    // =====================================
     // PELANGGAN SUDAH LOGIN
-    // =====================================
 
     // BERANDA
     if (index == 0) {
@@ -147,7 +150,8 @@ class PackageDetailScreen extends StatelessWidget {
         context,
         MaterialPageRoute(
           builder: (_) => CustomerHomeScreen(
-            fullName: CustomerNavigationSession.fullName,
+            fullName:
+            CustomerNavigationSession.fullName,
           ),
         ),
       );
@@ -170,7 +174,8 @@ class PackageDetailScreen extends StatelessWidget {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => const BookingHistoryScreen(),
+          builder: (_) =>
+          const BookingHistoryScreen(),
         ),
       );
       return;
@@ -182,11 +187,11 @@ class PackageDetailScreen extends StatelessWidget {
         context,
         MaterialPageRoute(
           builder: (_) => CustomerProfileScreen(
-            fullName: CustomerNavigationSession.fullName,
+            fullName:
+            CustomerNavigationSession.fullName,
           ),
         ),
       );
-      return;
     }
   }
 
@@ -200,7 +205,8 @@ class PackageDetailScreen extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment:
+        CrossAxisAlignment.start,
         children: [
           Icon(
             icon,
@@ -223,24 +229,421 @@ class PackageDetailScreen extends StatelessWidget {
     );
   }
 
+  // =========================================
+  // GAMBAR FOTO PAKET
+  // =========================================
+  Widget _buildPackageImage(String? imageUrl) {
+    final hasImage =
+        imageUrl != null && imageUrl.trim().isNotEmpty;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: SizedBox(
+        width: double.infinity,
+        height: 210,
+        child: hasImage
+            ? Image.network(
+          imageUrl,
+          fit: BoxFit.cover,
+          loadingBuilder:
+              (context, child, progress) {
+            if (progress == null) {
+              return child;
+            }
+
+            return const Center(
+              child: CircularProgressIndicator(
+                color: AppColors.primary,
+              ),
+            );
+          },
+          errorBuilder:
+              (context, error, stackTrace) {
+            return _buildImagePlaceholder();
+          },
+        )
+            : _buildImagePlaceholder(),
+      ),
+    );
+  }
+
+  // =========================================
+  // GAMBAR DEFAULT
+  // =========================================
+  Widget _buildImagePlaceholder() {
+    return Container(
+      color: const Color(0xFFF5BDD3),
+      child: const Center(
+        child: Icon(
+          Icons.photo_camera_outlined,
+          size: 60,
+          color: AppColors.primary,
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // MEMBERSIHKAN HTML DESKRIPSI LARAVEL
+  // =========================================
+  String _cleanDescription(String description) {
+    return description
+        .replaceAll(
+      RegExp(r'</(p|div|li|br|h[1-6])>',
+          caseSensitive: false),
+      ' ',
+    )
+        .replaceAll(
+      RegExp(r'<[^>]*>'),
+      ' ',
+    )
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  // =========================================
+  // TAMPILAN PESAN ERROR
+  // =========================================
+  Widget _buildMessage(String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.info_outline,
+              size: 46,
+              color: AppColors.primary,
+            ),
+            const SizedBox(height: 14),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                color: AppColors.black,
+              ),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: _refreshPackage,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba Lagi'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // =========================================
+  // KONTEN DETAIL PAKET
+  // =========================================
+  Widget _buildPackageContent(
+      BuildContext context,
+      PhotoPackage package,
+      ) {
+    final name = package.displayName;
+    final price = package.formattedPrice;
+    final duration = package.formattedDuration;
+
+    final description = _cleanDescription(
+      package.description.isNotEmpty
+          ? package.description
+          : package.shortDescription,
+    );
+
+    final roomName = package.roomName.trim();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        32,
+      ),
+      child: Column(
+        crossAxisAlignment:
+        CrossAxisAlignment.start,
+        children: [
+          // =================================
+          // FOTO PAKET DARI ADMIN
+          // =================================
+          _buildPackageImage(package.imageUrl),
+
+          const SizedBox(height: 18),
+
+          // =================================
+          // KARTU PINK DETAIL PAKET
+          // =================================
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(22),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5BDD3),
+              borderRadius:
+              BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment:
+              CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  mainAxisAlignment:
+                  MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'PAKET SELF-PHOTO',
+                      style: TextStyle(
+                        color: AppColors.black,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    Icon(
+                      Icons.auto_awesome_outlined,
+                      size: 25,
+                      color: AppColors.black,
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 26),
+
+                // NAMA PAKET DARI API
+                Text(
+                  name,
+                  style: const TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.black,
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // HARGA DARI API
+                Text(
+                  price,
+                  style: const TextStyle(
+                    fontSize: 29,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.black,
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                // DESKRIPSI DARI ADMIN
+                Text(
+                  description.isNotEmpty
+                      ? description
+                      : 'Informasi paket foto.',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.black,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          // =================================
+          // KARTU PUTIH INFORMASI PAKET
+          // =================================
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.white,
+              borderRadius:
+              BorderRadius.circular(17),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: 0.03,
+                  ),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment:
+              CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Yang kamu dapatkan',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.black,
+                  ),
+                ),
+
+                const SizedBox(height: 18),
+
+                // DURASI ASLI DARI DATABASE
+                _buildFeature(
+                  icon: Icons.access_time_outlined,
+                  text: '$duration sesi foto',
+                ),
+
+                // RINGKASAN PAKET DARI ADMIN
+                if (package.shortDescription
+                    .trim()
+                    .isNotEmpty)
+                  _buildFeature(
+                    icon: Icons.photo_library_outlined,
+                    text: package.shortDescription,
+                  ),
+
+                const Divider(
+                  color: AppColors.border,
+                  height: 25,
+                ),
+
+                // INFORMASI RUANGAN
+                Row(
+                  crossAxisAlignment:
+                  CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Penempatan',
+                      style: TextStyle(
+                        color: AppColors.gray,
+                        fontSize: 12,
+                      ),
+                    ),
+
+                    const SizedBox(width: 12),
+
+                    Expanded(
+                      child: Text(
+                        roomName.isNotEmpty
+                            ? roomName
+                            : 'Ruangan sesuai paket',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: AppColors.black,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 25),
+
+          // =================================
+          // INFORMASI RUANGAN
+          // =================================
+          const Row(
+            crossAxisAlignment:
+            CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.camera_alt_outlined,
+                color: AppColors.primary,
+                size: 20,
+              ),
+
+              SizedBox(width: 10),
+
+              Expanded(
+                child: Text(
+                  'Ruangan ditentukan sesuai '
+                      'paket yang dipilih. '
+                      'Silakan memilih tanggal '
+                      'dan jam sesi foto.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.black,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 30),
+
+          // =================================
+          // TOMBOL PESAN SEKARANG
+          // =================================
+          SizedBox(
+            width: double.infinity,
+            height: 51,
+            child: FilledButton(
+              onPressed: () {
+                _onBookingPressed(
+                  context,
+                  package,
+                );
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.black,
+                foregroundColor: AppColors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius:
+                  BorderRadius.circular(11),
+                ),
+              ),
+              child: const Text(
+                'Pesan Sekarang',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
+          Center(
+            child: Text(
+              widget.isPublicVisitor
+                  ? 'Login terlebih dahulu untuk '
+                  'memilih tanggal dan jam sesi foto.'
+                  : 'Lanjutkan untuk memilih tanggal '
+                  'dan jam sesi foto.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.gray,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // =========================================
+  // BUILD HALAMAN DETAIL
+  // =========================================
   @override
   Widget build(BuildContext context) {
-    final data = _packageData;
-
-    final String name = data['name'] as String;
-    final String price = data['price'] as String;
-    final String duration = data['duration'] as String;
-    final String description =
-    data['description'] as String;
-
-    final List<String> features =
-    List<String>.from(data['features'] as List);
-
     return Scaffold(
       backgroundColor: AppColors.white,
 
       // =====================================
-      // HEADER PUTIH
+      // HEADER
       // =====================================
       appBar: AppBar(
         backgroundColor: AppColors.white,
@@ -254,7 +657,8 @@ class PackageDetailScreen extends StatelessWidget {
             style: IconButton.styleFrom(
               backgroundColor: AppColors.lightPink,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius:
+                BorderRadius.circular(10),
               ),
             ),
             icon: const Icon(
@@ -263,14 +667,16 @@ class PackageDetailScreen extends StatelessWidget {
             ),
           ),
         ),
+
         title: Text(
-          'Detail Paket $name',
+          'Detail Paket ${widget.packageName}',
           style: const TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.bold,
             color: AppColors.black,
           ),
         ),
+
         actions: const [
           Padding(
             padding: EdgeInsets.only(right: 22),
@@ -283,267 +689,60 @@ class PackageDetailScreen extends StatelessWidget {
       ),
 
       // =====================================
-      // BACKGROUND PINK MUDA
+      // BODY
       // =====================================
       body: SafeArea(
         child: Container(
           width: double.infinity,
           height: double.infinity,
           color: AppColors.lightPink,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              20,
-              20,
-              20,
-              32,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // =================================
-                // KARTU PINK DETAIL PAKET
-                // =================================
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF5BDD3),
-                    borderRadius: BorderRadius.circular(18),
+
+          child: FutureBuilder<PackagesResult>(
+            future: _packagesFuture,
+            builder: (context, snapshot) {
+              // LOADING
+              if (snapshot.connectionState ==
+                  ConnectionState.waiting) {
+                return const Center(
+                  child: CircularProgressIndicator(
+                    color: AppColors.primary,
                   ),
-                  child: Column(
-                    crossAxisAlignment:
-                    CrossAxisAlignment.start,
-                    children: [
-                      // LABEL PAKET
-                      const Row(
-                        mainAxisAlignment:
-                        MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'PAKET SELF-PHOTO',
-                            style: TextStyle(
-                              color: AppColors.black,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                          Icon(
-                            Icons.auto_awesome_outlined,
-                            size: 25,
-                            color: AppColors.black,
-                          ),
-                        ],
-                      ),
+                );
+              }
 
-                      const SizedBox(height: 26),
+              // ERROR
+              if (snapshot.hasError) {
+                return _buildMessage(
+                  'Terjadi kesalahan saat '
+                      'mengambil detail paket.',
+                );
+              }
 
-                      // NAMA PAKET
-                      Text(
-                        name,
-                        style: const TextStyle(
-                          fontSize: 36,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.black,
-                        ),
-                      ),
+              final result = snapshot.data;
 
-                      const SizedBox(height: 20),
+              if (result == null || !result.success) {
+                return _buildMessage(
+                  result?.message ??
+                      'Gagal mengambil detail paket.',
+                );
+              }
 
-                      // HARGA
-                      Text(
-                        price,
-                        style: const TextStyle(
-                          fontSize: 29,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.black,
-                        ),
-                      ),
+              final package = _findPackage(
+                result.packages,
+              );
 
-                      const SizedBox(height: 20),
+              if (package == null) {
+                return _buildMessage(
+                  'Paket ${widget.packageName} '
+                      'tidak ditemukan.',
+                );
+              }
 
-                      // DESKRIPSI
-                      Text(
-                        description,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.black,
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 18),
-
-                // =================================
-                // KARTU PUTIH FASILITAS
-                // =================================
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(17),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: 0.03,
-                        ),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Column(
-                    crossAxisAlignment:
-                    CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Yang kamu dapatkan',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.black,
-                        ),
-                      ),
-
-                      const SizedBox(height: 18),
-
-                      // DURASI
-                      _buildFeature(
-                        icon: Icons.access_time_outlined,
-                        text: duration,
-                      ),
-
-                      // FASILITAS
-                      for (final feature in features)
-                        _buildFeature(
-                          icon: Icons.photo_library_outlined,
-                          text: feature,
-                        ),
-
-                      const Divider(
-                        color: AppColors.border,
-                        height: 25,
-                      ),
-
-                      // PENEMPATAN RUANGAN
-                      const Row(
-                        crossAxisAlignment:
-                        CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Penempatan',
-                            style: TextStyle(
-                              color: AppColors.gray,
-                              fontSize: 12,
-                            ),
-                          ),
-
-                          SizedBox(width: 12),
-
-                          Expanded(
-                            child: Text(
-                              'Ruangan sesuai paket '
-                                  '(data contoh)',
-                              textAlign: TextAlign.right,
-                              style: TextStyle(
-                                color: AppColors.black,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 25),
-
-                // =================================
-                // INFORMASI RUANGAN
-                // =================================
-                const Row(
-                  crossAxisAlignment:
-                  CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.camera_alt_outlined,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-
-                    SizedBox(width: 10),
-
-                    Expanded(
-                      child: Text(
-                        'Ruangan akan ditentukan sesuai '
-                            'paket. Kamu hanya perlu memilih '
-                            'tanggal dan jam sesi.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.black,
-                          height: 1.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 30),
-
-                // =================================
-                // TOMBOL PESAN SEKARANG
-                // =================================
-                SizedBox(
-                  width: double.infinity,
-                  height: 51,
-                  child: FilledButton(
-                    onPressed: () {
-                      _onBookingPressed(context);
-                    },
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.black,
-                      foregroundColor: AppColors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                    ),
-                    child: const Text(
-                      'Pesan Sekarang',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 16),
-
-                // =================================
-                // INFORMASI LANJUT BOOKING
-                // =================================
-                Center(
-                  child: Text(
-                    isPublicVisitor
-                        ? 'Login terlebih dahulu untuk '
-                        'memilih tanggal dan jam sesi foto.'
-                        : 'Lanjutkan untuk memilih tanggal '
-                        'dan jam sesi foto.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.gray,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              return _buildPackageContent(
+                context,
+                package,
+              );
+            },
           ),
         ),
       ),
@@ -568,12 +767,19 @@ class PackageDetailScreen extends StatelessWidget {
             indicatorColor: AppColors.lightPink,
             selectedIndex: 1,
             onDestinationSelected: (index) {
-              _onNavigationTapped(context, index);
+              _onNavigationTapped(
+                context,
+                index,
+              );
             },
             destinations: const [
               NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home),
+                icon: Icon(
+                  Icons.home_outlined,
+                ),
+                selectedIcon: Icon(
+                  Icons.home,
+                ),
                 label: 'Beranda',
               ),
               NavigationDestination(
@@ -586,13 +792,21 @@ class PackageDetailScreen extends StatelessWidget {
                 label: 'Booking',
               ),
               NavigationDestination(
-                icon: Icon(Icons.history),
-                selectedIcon: Icon(Icons.history),
+                icon: Icon(
+                  Icons.history,
+                ),
+                selectedIcon: Icon(
+                  Icons.history,
+                ),
                 label: 'Riwayat',
               ),
               NavigationDestination(
-                icon: Icon(Icons.person_outline),
-                selectedIcon: Icon(Icons.person),
+                icon: Icon(
+                  Icons.person_outline,
+                ),
+                selectedIcon: Icon(
+                  Icons.person,
+                ),
                 label: 'Profil',
               ),
             ],
