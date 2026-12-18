@@ -4,39 +4,51 @@
 
         <div class="bg-white rounded-2xl shadow-xl overflow-hidden">
 
+            {{-- ========================================= --}}
             {{-- HEADER --}}
+            {{-- ========================================= --}}
             <div class="bg-gradient-to-r from-pink-500 to-rose-500 px-6 py-6">
                 <h1 class="text-xl md:text-2xl font-bold text-white">
                     📸 Pilih Jadwal Foto
                 </h1>
             </div>
 
+            {{-- ========================================= --}}
             {{-- MONTH & YEAR --}}
+            {{-- ========================================= --}}
             <div class="p-6 flex flex-col sm:flex-row gap-4 sm:items-center border-b">
 
-                <select wire:model="currentMonth"
-                        class="border rounded-xl px-4 py-2 w-full sm:w-auto focus:ring-2 focus:ring-pink-300">
-
+                {{-- PILIH BULAN --}}
+                <select
+                    wire:model="currentMonth"
+                    class="border rounded-xl px-4 py-2 w-full sm:w-auto
+                           focus:ring-2 focus:ring-pink-300"
+                >
                     @for($m = 1; $m <= 12; $m++)
                         <option value="{{ $m }}">
                             {{ \Carbon\Carbon::create()->month($m)->format('F') }}
                         </option>
                     @endfor
-
                 </select>
 
-                <select wire:model="currentYear"
-                        class="border rounded-xl px-4 py-2 w-full sm:w-[140px] focus:ring-2 focus:ring-pink-300">
-
+                {{-- PILIH TAHUN --}}
+                <select
+                    wire:model="currentYear"
+                    class="border rounded-xl px-4 py-2 w-full sm:w-[140px]
+                           focus:ring-2 focus:ring-pink-300"
+                >
                     @for($y = date('Y'); $y <= date('Y') + 10; $y++)
-                        <option value="{{ $y }}">{{ $y }}</option>
+                        <option value="{{ $y }}">
+                            {{ $y }}
+                        </option>
                     @endfor
-
                 </select>
 
             </div>
 
+            {{-- ========================================= --}}
             {{-- CALENDAR HEADER --}}
+            {{-- ========================================= --}}
             <div class="p-6 border-b">
 
                 <div class="grid grid-cols-7 text-center font-semibold text-sm mb-3">
@@ -49,23 +61,46 @@
                     <div>Min</div>
                 </div>
 
+                {{-- ===================================== --}}
                 {{-- CALENDAR GRID --}}
+                {{-- ===================================== --}}
                 <div class="grid grid-cols-7 gap-2">
 
                     @foreach($calendarDays as $day)
 
                         @php
                             $isSelected = $selectedDate == $day['date'];
+
                             $isOutside = !$day['isCurrentMonth'];
+
+                            /*
+                            |--------------------------------------------------------------------------
+                            | WARNA TANGGAL
+                            |--------------------------------------------------------------------------
+                            | Selected : Pink + angka putih
+                            | Outside  : Abu-abu
+                            | Normal   : Putih + angka gelap
+                            |--------------------------------------------------------------------------
+                            */
+
+                            if ($isSelected) {
+                                $dateClass = 'bg-pink-600 text-white font-bold shadow-md ring-2 ring-pink-300';
+                            } elseif ($isOutside) {
+                                $dateClass = 'bg-gray-50 text-gray-400 hover:bg-gray-100';
+                            } else {
+                                $dateClass = 'bg-white text-gray-800 hover:bg-pink-100 hover:text-pink-700';
+                            }
                         @endphp
 
                         <button
+                            type="button"
+                            wire:key="calendar-day-{{ $day['date'] }}"
                             wire:click="selectDate('{{ $day['date'] }}')"
-                            class="aspect-square flex items-center justify-center rounded-xl text-sm transition
-
-                            {{ $isSelected ? 'bg-pink-600 text-white shadow-md' : '' }}
-
-                            {{ $isOutside ? 'text-gray-300 bg-gray-50' : 'bg-white hover:bg-pink-50' }}"
+                            aria-pressed="{{ $isSelected ? 'true' : 'false' }}"
+                            class="aspect-square flex items-center justify-center
+                                   rounded-xl text-sm transition-colors duration-200
+                                   focus:outline-none focus:ring-2 focus:ring-pink-400
+                                   {{ $dateClass }}"
                         >
                             {{ $day['day'] }}
                         </button>
@@ -73,9 +108,12 @@
                     @endforeach
 
                 </div>
+
             </div>
 
+            {{-- ========================================= --}}
             {{-- PACKAGE --}}
+            {{-- ========================================= --}}
             <div class="p-6 border-b">
 
                 <h2 class="font-semibold mb-4">
@@ -86,12 +124,14 @@
 
                     @forelse($packages as $package)
 
-                        <div wire:click="$set('selectedPackage', {{ $package->id }})"
-                             class="border rounded-xl p-4 cursor-pointer transition
+                        <div
+                            wire:click="$set('selectedPackage', {{ $package->id }})"
+                            class="border rounded-xl p-4 cursor-pointer transition
 
-                             {{ $selectedPackage == $package->id
+                            {{ $selectedPackage == $package->id
                                 ? 'bg-pink-50 border-pink-500 shadow'
-                                : 'hover:border-pink-300' }}">
+                                : 'hover:border-pink-300' }}"
+                        >
 
                             <h3 class="font-bold text-lg">
                                 {{ $package->name }}
@@ -116,9 +156,12 @@
                     @endforelse
 
                 </div>
+
             </div>
 
+            {{-- ========================================= --}}
             {{-- SLOT --}}
+            {{-- ========================================= --}}
             @if($selectedPackage)
 
                 <div class="p-6">
@@ -138,6 +181,7 @@
                                 @endphp
 
                                 <button
+                                    type="button"
                                     @if($status !== 'blocked')
                                         wire:click="selectSlot('{{ $slot['start'] }}')"
                                     @endif
@@ -153,7 +197,9 @@
                                         bg-gray-200 text-gray-500
                                     @endif
 
-                                    {{ $selectedSlot == $slot['start'] ? 'ring-2 ring-pink-500' : '' }}"
+                                    {{ $selectedSlot == $slot['start']
+                                        ? 'ring-2 ring-pink-500'
+                                        : '' }}"
                                 >
 
                                     <div class="font-semibold">
@@ -165,9 +211,11 @@
                                     </div>
 
                                     @if($status === 'blocked' && !empty($slot['reason']))
+
                                         <div class="text-xs text-red-500 mt-1">
                                             🚧 {{ $slot['reason'] }}
                                         </div>
+
                                     @endif
 
                                 </button>
@@ -188,7 +236,9 @@
 
             @endif
 
-            {{-- FORM --}}
+            {{-- ========================================= --}}
+            {{-- FORM BOOKING --}}
+            {{-- ========================================= --}}
             @if($showBookingForm && $selectedPackage && $selectedSlot)
 
                 <div class="border-t p-6 bg-gray-50">
@@ -204,6 +254,7 @@
             @endif
 
         </div>
+
     </div>
 
 </div>

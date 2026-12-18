@@ -12,6 +12,10 @@ class User extends Authenticatable implements FilamentUser
 {
     use HasRoles, HasApiTokens;
 
+    // Namespace role dan permission Spatie tetap web.
+    // Tidak mengubah guard autentikasi Filament.
+    protected $guard_name = 'web';
+
     protected $fillable = [
         'name',
         'email',
@@ -25,22 +29,25 @@ class User extends Authenticatable implements FilamentUser
     ];
 
     /*
-    |----------------------------------
+    |--------------------------------------------------------------------------
     | FILAMENT ACCESS CONTROL
-    |----------------------------------
+    |--------------------------------------------------------------------------
     */
+
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->hasRole('admin');
+        return $panel->getId() === 'admin'
+            && $this->hasRole('admin', 'web');
     }
 
     /*
-    |----------------------------------
+    |--------------------------------------------------------------------------
     | HELPER FUNCTION
-    |----------------------------------
+    |--------------------------------------------------------------------------
     */
+
     public function isAdmin(): bool
     {
-        return $this->hasRole('admin');
+        return $this->hasRole('admin', 'web');
     }
 }

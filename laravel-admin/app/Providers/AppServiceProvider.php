@@ -3,7 +3,9 @@
 namespace App\Providers;
 
 use App\Policies\ActivityPolicy;
+use App\Http\Controllers\Auth\AdminLogoutController;
 use Filament\Actions\MountableAction;
+use Filament\Http\Controllers\Auth\LogoutController;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -21,7 +23,23 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        /*
+        |--------------------------------------------------------------------------
+        | CUSTOM FILAMENT ADMIN LOGOUT
+        |--------------------------------------------------------------------------
+        |
+        | Mengganti controller logout bawaan Filament
+        | dengan controller khusus admin.
+        |
+        | Tujuannya agar logout dari guard admin
+        | tidak menghapus session pelanggan (guard web).
+        |
+        */
+
+        $this->app->bind(
+            LogoutController::class,
+            AdminLogoutController::class
+        );
     }
 
     /**
@@ -29,18 +47,33 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Activity Log Policy
         Gate::policy(Activity::class, ActivityPolicy::class);
+
+        // Pengaturan posisi tombol form Filament
         Page::formActionsAlignment(Alignment::Right);
+
+        // Pengaturan posisi notifikasi Filament
         Notifications::alignment(Alignment::End);
         Notifications::verticalAlignment(VerticalAlignment::End);
-        Page::$reportValidationErrorUsing = function (ValidationException $exception) {
+
+        // Menampilkan notifikasi ketika validasi gagal
+        Page::$reportValidationErrorUsing = function (
+            ValidationException $exception
+        ) {
             Notification::make()
                 ->title($exception->getMessage())
                 ->danger()
                 ->send();
         };
-        MountableAction::configureUsing(function (MountableAction $action) {
-            $action->modalFooterActionsAlignment(Alignment::Right);
-        });
+
+        // Pengaturan posisi tombol modal Filament
+        MountableAction::configureUsing(
+            function (MountableAction $action) {
+                $action->modalFooterActionsAlignment(
+                    Alignment::Right
+                );
+            }
+        );
     }
 }

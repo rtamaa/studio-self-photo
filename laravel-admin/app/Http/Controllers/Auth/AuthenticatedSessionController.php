@@ -15,33 +15,34 @@ class AuthenticatedSessionController extends Controller
 
     public function store(Request $request)
     {
-        // validasi input login
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required'],
         ]);
 
-        // attempt login
-        if (Auth::attempt($credentials, $request->boolean('remember'))) {
-
-            // regenerate session (WAJIB untuk security)
+        if (Auth::guard('web')->attempt(
+            $credentials,
+            $request->boolean('remember')
+        )) {
             $request->session()->regenerate();
 
-            // redirect FIX (JANGAN pakai intended kalau kamu masih debug)
             return redirect()->route('booking.calendar');
         }
 
-        // login gagal
-        return back()->withErrors([
-            'email' => 'Email atau password salah.',
-        ])->onlyInput('email');
+        return back()
+            ->withErrors([
+                'email' => 'Email atau password salah.',
+            ])
+            ->onlyInput('email');
     }
 
     public function destroy(Request $request)
     {
-        Auth::logout();
+        // Logout hanya dari website pelanggan.
+        Auth::guard('web')->logout();
 
-        $request->session()->invalidate();
+        // Rotasi sesi tanpa menghapus sesi guard admin.
+        $request->session()->migrate(true);
         $request->session()->regenerateToken();
 
         return redirect()->route('home');

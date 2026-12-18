@@ -30,7 +30,7 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
 
             // Autentikasi admin menggunakan guard web Laravel.
-            ->authGuard('web')
+            ->authGuard('admin')
 
             // Middleware khusus halaman yang membutuhkan login.
             ->authMiddleware([
