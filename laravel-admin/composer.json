@@ -23,6 +23,7 @@
         "livewire/livewire": "^3.0",
         "midtrans/midtrans-php": "^2.6",
         "njxqlus/filament-progressbar": "*",
+        "php-open-source-saver/jwt-auth": "^2.10",
         "z3d0x/filament-logger": "^0.8.0"
     },
     "require-dev": {

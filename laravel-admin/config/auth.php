@@ -7,8 +7,9 @@ return [
     | Authentication Defaults
     |--------------------------------------------------------------------------
     |
-    | Guard default tetap web untuk pelanggan.
-    | Filament Admin akan menggunakan guard admin.
+    | Default tetap web untuk pelanggan website.
+    | Filament menggunakan guard admin.
+    | Flutter nanti menggunakan guard api JWT.
     |
     */
 
@@ -31,9 +32,15 @@ return [
             'provider' => 'users',
         ],
 
-        // Login khusus Laravel Filament Admin
+        // Login khusus Filament Admin
         'admin' => [
             'driver' => 'session',
+            'provider' => 'users',
+        ],
+
+        // Autentikasi JWT untuk Flutter API
+        'api' => [
+            'driver' => 'jwt',
             'provider' => 'users',
         ],
 
@@ -43,10 +50,6 @@ return [
     |--------------------------------------------------------------------------
     | User Providers
     |--------------------------------------------------------------------------
-    |
-    | Admin dan pelanggan menggunakan model User
-    | dan tabel users yang sama.
-    |
     */
 
     'providers' => [

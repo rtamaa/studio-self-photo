@@ -10,24 +10,29 @@ use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
 {
-    // ==========================================
-    // 1. LOGIN PELANGGAN
-    // POST /api/login
-    // Kompatibel dengan bcrypt Go dan Laravel
-    // ==========================================
+    /*
+    |--------------------------------------------------------------------------
+    | 1. LOGIN PELANGGAN - LEGACY SANCTUM
+    |--------------------------------------------------------------------------
+    |
+    | POST /api/login
+    |
+    | Dipertahankan sementara selama migrasi.
+    | Flutter baru menggunakan /api/jwt/login
+    | melalui JwtAuthController.
+    |
+    */
 
     public function login(Request $request)
     {
-        // Validasi input login
         $validated = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
 
-        // Normalisasi email
+        // Normalisasi email.
         $email = strtolower(trim($validated['email']));
 
-        // Cari akun pelanggan
         $user = User::where('email', $email)->first();
 
         if (!$user) {
@@ -37,17 +42,21 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // Ambil hash password dari database
+        // Kompatibilitas bcrypt lama dari Go.
         $storedHash = $user->password;
 
-        // Terima hanya hash bcrypt
         $isBcrypt = is_string($storedHash)
-            && preg_match('/^\$2[aby]\$\d{2}\$/', $storedHash) === 1;
+            && preg_match(
+                '/^\$2[aby]\$\d{2}\$/',
+                $storedHash
+            ) === 1;
 
-        // Verifikasi password
         if (
             !$isBcrypt ||
-            !password_verify($validated['password'], $storedHash)
+            !password_verify(
+                $validated['password'],
+                $storedHash
+            )
         ) {
             return response()->json([
                 'success' => false,
@@ -55,45 +64,47 @@ class AuthController extends Controller
             ], 401);
         }
 
-        // Migrasi hash bcrypt lama dari Go ke Laravel
-        // Hanya dilakukan setelah password benar
+        // Migrasi bcrypt Go ke hash Laravel
+        // hanya setelah password berhasil diverifikasi.
         if (str_starts_with($storedHash, '$2a$')) {
-            $user->password = Hash::make($validated['password']);
+            $user->password = Hash::make(
+                $validated['password']
+            );
+
             $user->save();
         }
 
-        // Buat token Laravel Sanctum
+        // Token Sanctum hanya untuk endpoint lama.
         $token = $user
             ->createToken('mobile-token')
             ->plainTextToken;
 
-        // Format data pelanggan sesuai Flutter
-        $userData = [
-            'id' => $user->id,
-            'full_name' => $user->name,
-            'email' => $user->email,
-            'whatsapp' => $user->phone ?? '',
-        ];
-
         return response()->json([
             'success' => true,
             'message' => 'Login berhasil',
-            'user' => $userData,
+            'user' => $this->formatUser($user),
             'session' => [
                 'token' => $token,
             ],
         ], 200);
     }
 
-    // ==========================================
-    // 2. LOGOUT PELANGGAN
-    // POST /api/logout
-    // ==========================================
+    /*
+    |--------------------------------------------------------------------------
+    | 2. LOGOUT - LEGACY SANCTUM
+    |--------------------------------------------------------------------------
+    |
+    | POST /api/logout
+    |
+    | Logout JWT ditangani JwtAuthController.
+    |
+    */
 
     public function logout(Request $request)
     {
-        // Hapus token Sanctum yang sedang digunakan
-        $token = $request->user()->currentAccessToken();
+        $user = $request->user();
+
+        $token = $user?->currentAccessToken();
 
         if ($token) {
             $token->delete();
@@ -105,17 +116,22 @@ class AuthController extends Controller
         ], 200);
     }
 
-    // ==========================================
-    // 3. MENGAMBIL DATA PROFIL
-    // GET /api/me
-    // ==========================================
+    /*
+    |--------------------------------------------------------------------------
+    | 3. PROFIL PELANGGAN
+    |--------------------------------------------------------------------------
+    |
+    | GET /api/me       -> Sanctum
+    | GET /api/jwt/me   -> JwtAuthController
+    |
+    | Fungsi ini dipertahankan untuk API lama.
+    |
+    */
 
     public function me(Request $request)
     {
         $user = $request->user();
 
-        // Pertahankan field asli untuk kompatibilitas
-        // sekaligus tambahkan nama field Flutter
         return response()->json([
             'id' => $user->id,
             'name' => $user->name,
@@ -126,16 +142,24 @@ class AuthController extends Controller
         ], 200);
     }
 
-    // ==========================================
-    // 4. UPDATE PROFIL
-    // PUT /api/me
-    // ==========================================
+    /*
+    |--------------------------------------------------------------------------
+    | 4. UPDATE PROFIL PELANGGAN
+    |--------------------------------------------------------------------------
+    |
+    | PUT /api/me       -> Sanctum
+    | PUT /api/jwt/me   -> JWT
+    |
+    | Mendukung kedua middleware autentikasi.
+    |
+    */
 
     public function updateProfile(Request $request)
     {
         $user = $request->user();
 
-        // Terima nama field Flutter maupun Laravel
+        // Menerima field dari Flutter
+        // maupun nama kolom Laravel.
         $name = $request->input(
             'full_name',
             $request->input('name')
@@ -151,40 +175,50 @@ class AuthController extends Controller
             'email' => $request->input('email'),
             'phone' => $phone,
         ], [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+            ],
             'email' => [
                 'required',
                 'email',
                 'unique:users,email,' . $user->id,
             ],
-            'phone' => ['required', 'string', 'max:20'],
+            'phone' => [
+                'required',
+                'string',
+                'max:20',
+            ],
         ])->validate();
 
-        // Update database menggunakan kolom asli
+        // Simpan ke kolom database asli.
         $user->update([
             'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
+            'email' => strtolower(
+                trim($validated['email'])
+            ),
             'phone' => trim($validated['phone']),
         ]);
-
-        $userData = [
-            'id' => $user->id,
-            'full_name' => $user->name,
-            'email' => $user->email,
-            'whatsapp' => $user->phone ?? '',
-        ];
 
         return response()->json([
             'success' => true,
             'message' => 'Profil berhasil diperbarui',
-            'user' => $userData,
+            'user' => $this->formatUser($user),
         ], 200);
     }
 
-    // ==========================================
-    // 5. GANTI PASSWORD
-    // PUT /api/me/password
-    // ==========================================
+    /*
+    |--------------------------------------------------------------------------
+    | 5. GANTI PASSWORD
+    |--------------------------------------------------------------------------
+    |
+    | PUT /api/me/password       -> Sanctum
+    | PUT /api/jwt/me/password   -> JWT
+    |
+    | Mempertahankan validasi password lama.
+    |
+    */
 
     public function updatePassword(Request $request)
     {
@@ -203,11 +237,14 @@ class AuthController extends Controller
             ],
         ]);
 
-        // Mendukung hash bcrypt lama dari Go
-        $passwordValid = password_verify(
-            $validated['current_password'],
-            $user->password
-        );
+        // Verifikasi bcrypt Go maupun Laravel.
+        $storedHash = $user->password;
+
+        $passwordValid = is_string($storedHash)
+            && password_verify(
+                $validated['current_password'],
+                $storedHash
+            );
 
         if (!$passwordValid) {
             return response()->json([
@@ -216,9 +253,11 @@ class AuthController extends Controller
             ], 422);
         }
 
-        // Simpan password baru menggunakan bcrypt Laravel
+        // Simpan password baru.
         $user->update([
-            'password' => Hash::make($validated['password']),
+            'password' => Hash::make(
+                $validated['password']
+            ),
         ]);
 
         return response()->json([
@@ -227,16 +266,24 @@ class AuthController extends Controller
         ], 200);
     }
 
-    // ==========================================
-    // 6. REGISTRASI PELANGGAN
-    // POST /api/register
-    // Kompatibel dengan Flutter
-    // ==========================================
+    /*
+    |--------------------------------------------------------------------------
+    | 6. REGISTRASI PELANGGAN - TANPA TOKEN SANCTUM
+    |--------------------------------------------------------------------------
+    |
+    | POST /api/register
+    |
+    | Registrasi hanya membuat akun pelanggan.
+    | Tidak membuat token Sanctum ataupun JWT.
+    |
+    | Setelah registrasi, Flutter mengarahkan
+    | pelanggan ke halaman Login JWT.
+    |
+    */
 
     public function register(Request $request)
     {
-        // Terima format Flutter:
-        // full_name, email, whatsapp, password
+        // Format request dari Flutter.
         $validated = $request->validate([
             'full_name' => [
                 'required',
@@ -260,36 +307,49 @@ class AuthController extends Controller
             ],
         ]);
 
-        // Simpan ke kolom database Laravel:
-        // name, email, phone, password
+        // Simpan akun ke database MariaDB.
         $user = User::create([
-            'name' => trim($validated['full_name']),
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => trim($validated['whatsapp']),
-            'password' => Hash::make($validated['password']),
+            'name' => trim(
+                $validated['full_name']
+            ),
+            'email' => strtolower(
+                trim($validated['email'])
+            ),
+            'phone' => trim(
+                $validated['whatsapp']
+            ),
+            'password' => Hash::make(
+                $validated['password']
+            ),
         ]);
 
-        // Buat token Sanctum
-        $token = $user
-            ->createToken('mobile-token')
-            ->plainTextToken;
-
-        // Format data untuk Flutter
-        $userData = [
-            'id' => $user->id,
-            'full_name' => $user->name,
-            'email' => $user->email,
-            'whatsapp' => $user->phone ?? '',
-        ];
+        // Tidak memanggil createToken().
+        // JWT baru diberikan saat pelanggan login.
 
         return response()->json([
             'success' => true,
             'message' => 'Registrasi berhasil',
             'user_id' => $user->id,
-            'user' => $userData,
-            'session' => [
-                'token' => $token,
-            ],
+            'user' => $this->formatUser($user),
         ], 201);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | 7. HELPER FORMAT DATA PELANGGAN
+    |--------------------------------------------------------------------------
+    |
+    | Menjaga respons konsisten dengan Flutter.
+    |
+    */
+
+    private function formatUser(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'full_name' => $user->name,
+            'email' => $user->email,
+            'whatsapp' => $user->phone ?? '',
+        ];
     }
 }

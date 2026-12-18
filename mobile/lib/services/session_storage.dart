@@ -1,36 +1,70 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 // ============================================
-// PENYIMPANAN TOKEN LOGIN PELANGGAN
+// PENYIMPANAN JWT PELANGGAN STUDIO SELF-PHOTO
 // ============================================
+
 class SessionStorage {
   SessionStorage._();
 
   static const FlutterSecureStorage _storage =
   FlutterSecureStorage();
 
-  static const String _tokenKey =
+  // Key baru khusus JWT.
+  // Tidak menggunakan token Sanctum yang lama.
+  static const String _jwtTokenKey =
+      'studio_self_photo_jwt_token';
+
+  // Key lama ketika aplikasi memakai Sanctum.
+  static const String _oldSanctumTokenKey =
       'studio_self_photo_token';
 
-  // Simpan token setelah login berhasil.
+  // ==========================================
+  // 1. SIMPAN JWT SETELAH LOGIN
+  // ==========================================
+
   static Future<void> saveToken(String token) async {
+    if (token.trim().isEmpty) {
+      throw ArgumentError('JWT tidak boleh kosong.');
+    }
+
     await _storage.write(
-      key: _tokenKey,
-      value: token,
+      key: _jwtTokenKey,
+      value: token.trim(),
     );
-  }
 
-  // Baca token ketika aplikasi dibuka kembali.
-  static Future<String?> getToken() async {
-    return await _storage.read(
-      key: _tokenKey,
-    );
-  }
-
-  // Hapus token ketika pelanggan logout.
-  static Future<void> clearToken() async {
+    // Hapus token Sanctum lama setelah JWT tersimpan.
     await _storage.delete(
-      key: _tokenKey,
+      key: _oldSanctumTokenKey,
+    );
+  }
+
+  // ==========================================
+  // 2. AMBIL JWT YANG TERSIMPAN
+  // ==========================================
+
+  static Future<String?> getToken() async {
+    final token = await _storage.read(
+      key: _jwtTokenKey,
+    );
+
+    if (token == null || token.trim().isEmpty) {
+      return null;
+    }
+
+    return token.trim();
+  }
+
+  // ==========================================
+  // 3. HAPUS TOKEN SAAT LOGOUT
+  // ==========================================
+
+  static Future<void> clearToken() async {
+    await _storage.delete(key: _jwtTokenKey);
+
+    // Bersihkan token Sanctum lama jika masih ada.
+    await _storage.delete(
+      key: _oldSanctumTokenKey,
     );
   }
 }

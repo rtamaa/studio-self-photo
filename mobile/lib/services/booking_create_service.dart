@@ -110,7 +110,7 @@ class BookingCreateService {
       );
     }
 
-    // Validitas Bearer token ditentukan Laravel Sanctum, bukan regex di Flutter.
+    // Validitas JWT Bearer Token diverifikasi oleh Laravel.
     final requestBody = jsonEncode({
       'package_id': packageId,
       'date': date,

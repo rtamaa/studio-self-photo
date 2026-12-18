@@ -1,10 +1,9 @@
-
 import 'package:flutter/foundation.dart';
 
 class ApiConfig {
   ApiConfig._();
 
-  // Dapat diganti saat menjalankan aplikasi dengan
+  // Dapat diganti menggunakan:
   // --dart-define=API_BASE_URL=https://domain-kamu.com
   static const String _configuredBaseUrl =
   String.fromEnvironment('API_BASE_URL');
@@ -13,7 +12,10 @@ class ApiConfig {
   // Android Emulator menggunakan 10.0.2.2.
   static String get baseUrl {
     if (_configuredBaseUrl.isNotEmpty) {
-      return _configuredBaseUrl.replaceAll(RegExp(r'/$'), '');
+      return _configuredBaseUrl.replaceAll(
+        RegExp(r'/$'),
+        '',
+      );
     }
 
     if (kIsWeb) {
@@ -24,22 +26,52 @@ class ApiConfig {
   }
 
   // ==========================================
-  // AUTENTIKASI PELANGGAN
+  // AUTENTIKASI PELANGGAN - JWT
   // ==========================================
 
+  // Registrasi masih menggunakan endpoint
+  // Laravel yang sudah tersedia.
   static String get register => '$baseUrl/api/register';
-  static String get login => '$baseUrl/api/login';
-  static String get me => '$baseUrl/api/me';
-  static String get logout => '$baseUrl/api/logout';
 
+  // Login JWT
+  static String get login => '$baseUrl/api/jwt/login';
+
+  // Profil pelanggan JWT
+  static String get me => '$baseUrl/api/jwt/me';
+
+  // Logout JWT
+  static String get logout => '$baseUrl/api/jwt/logout';
+
+  // Ganti password JWT
   static String get changePassword =>
-      '$baseUrl/api/me/password';
+      '$baseUrl/api/jwt/me/password';
 
   // ==========================================
-  // BOOKING
+  // BOOKING - JWT
   // ==========================================
 
-  static String get bookings => '$baseUrl/api/bookings';
+  static String get bookings =>
+      '$baseUrl/api/jwt/bookings';
 
   static String get myBookings => bookings;
+
+  // ==========================================
+  // REVIEW DAN FEEDBACK - JWT
+  // ==========================================
+
+  static String get reviews =>
+      '$baseUrl/api/jwt/reviews';
+
+  static String get feedback =>
+      '$baseUrl/api/jwt/feedback';
+
+  // ==========================================
+  // ENDPOINT PUBLIK
+  // ==========================================
+
+  static String get packages =>
+      '$baseUrl/api/packages';
+
+  static String get paymentSettings =>
+      '$baseUrl/api/payment-settings';
 }

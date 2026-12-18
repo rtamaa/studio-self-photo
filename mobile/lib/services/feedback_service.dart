@@ -28,7 +28,7 @@ class FeedbackService {
         return const FeedbackApiResult(success: false, message: 'Silakan login kembali.', statusCode: 401);
       }
       final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/api/feedback'),
+        Uri.parse(ApiConfig.feedback),
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',

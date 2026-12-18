@@ -98,7 +98,7 @@ class PackageController extends Controller
             ->whereDate('booking_date', $date)
             ->where('room_id', $roomId)
             ->whereIn('booking_status', $activeStatuses)
-            ->get(['start_time', 'end_time']);
+            ->get(['start_time', 'end_time', 'booking_status']);
 
         // 7. Ambil blok studio.
         $studioBlocks = StudioBlock::query()
@@ -107,7 +107,7 @@ class PackageController extends Controller
                 $query->where('room_id', $roomId)
                     ->orWhereNull('room_id');
             })
-            ->get(['start_time', 'end_time']);
+            ->get(['start_time', 'end_time', 'reason']);
 
         // 8. Buat slot berdasarkan interval 20 menit.
         $slots = [];
@@ -124,25 +124,35 @@ class PackageController extends Controller
 
             $booked = false;
             $blocked = false;
+            $blockReason = '';
+            $bookingStatus = 'pending';
 
             // 9. Periksa bentrok booking.
             foreach ($existingBookings as $booking) {
                 if (
-                    $booking->start_time < $endTime &&
-                    $booking->end_time > $startTime
+                    substr((string) $booking->getRawOriginal('start_time'), 0, 8) < $endTime &&
+                    substr((string) $booking->getRawOriginal('end_time'), 0, 8) > $startTime
                 ) {
                     $booked = true;
-                    break;
+                    $value = $booking->booking_status;
+                    $value = $value instanceof \BackedEnum ? $value->value : (string) $value;
+                    if ($value === 'confirmed') {
+                        $bookingStatus = 'confirmed';
+                        break;
+                    }
                 }
             }
 
             // 10. Periksa bentrok blok studio.
+            // Baca waktu mentah dari DB untuk menghindari cast datetime
+            // yang dapat mengubah TIME menjadi Carbon dengan tanggal/timezone.
             foreach ($studioBlocks as $block) {
                 if (
-                    $block->start_time < $endTime &&
-                    $block->end_time > $startTime
+                    substr((string) $block->getRawOriginal('start_time'), 0, 8) < $endTime &&
+                    substr((string) $block->getRawOriginal('end_time'), 0, 8) > $startTime
                 ) {
                     $blocked = true;
+                    $blockReason = trim((string) ($block->reason ?? ''));
                     break;
                 }
             }
@@ -154,12 +164,18 @@ class PackageController extends Controller
 
             // 12. Tentukan alasan slot tidak tersedia.
             $reason = '';
+            $status = 'available';
 
             if ($past) {
+                $status = 'past';
                 $reason = 'Waktu sudah berlalu';
             } elseif ($blocked) {
-                $reason = 'Studio tidak tersedia';
+                $status = 'blocked';
+                $reason = $blockReason !== ''
+                    ? $blockReason
+                    : 'Studio tidak tersedia';
             } elseif ($booked) {
+                $status = $bookingStatus;
                 $reason = 'Slot sudah dibooking';
             }
 
@@ -168,6 +184,7 @@ class PackageController extends Controller
                 'start_time' => $start->format('H:i'),
                 'end_time' => $end->format('H:i'),
                 'available' => $available,
+                'status' => $status,
                 'reason' => $reason,
             ];
         }

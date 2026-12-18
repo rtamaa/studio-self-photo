@@ -25,16 +25,7 @@ class BookingScheduleScreen extends StatefulWidget {
 class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
   static const Color _pink = AppColors.primary;
 
-  // Data paket dan harga berasal dari GET /api/packages.
-  static const List<String> _timeSlots = [
-    '10.00',
-    '11.00',
-    '12.00',
-    '13.00',
-    '14.00',
-    '15.00',
-  ];
-
+  // Jam dan status slot diambil dari Laravel API, bukan daftar statis.
   static const List<String> _monthNames = [
     '',
     'Januari',
@@ -837,113 +828,160 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          _formatDate(_selectedDate!),
+          '🕒 Slot ${_formatDate(_selectedDate!)}',
           style: const TextStyle(
-            fontSize: 12,
+            fontSize: 13,
             fontWeight: FontWeight.bold,
             color: AppColors.black,
           ),
         ),
-
-        const SizedBox(height: 7),
-
+        const SizedBox(height: 6),
         Text(
-          'Pilih jam mulai · durasi sesi '
-              '$_durationMinutes menit.',
+          'Durasi paket $_durationMinutes menit · '
+              'Jadwal dari Laravel',
           style: const TextStyle(fontSize: 11, color: AppColors.gray),
         ),
-
         const SizedBox(height: 12),
 
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: _timeSlots.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 3,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.8,
+        if (!_loadingSlots && _slotError == null && _apiSlots.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              'Tidak ada slot pada tanggal ini.',
+              style: TextStyle(fontSize: 12, color: AppColors.gray),
+            ),
           ),
-          itemBuilder: (context, index) {
-            final time = _timeSlots[index];
 
-            final unavailable = _isTimeUnavailable(time);
-            final serverSlot = _findServerSlot(time);
+        if (!_loadingSlots && _slotError == null)
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // Sama seperti website: dua kolom di ponsel kecil,
+              // lebih banyak kolom bila layar lebih lebar.
+              final columns = constraints.maxWidth >= 450 ? 3 : 2;
 
-            final selected = _selectedTime == time;
-
-            String statusText;
-
-            if (_loadingSlots) {
-              statusText = 'Memuat...';
-            } else if (_slotError != null) {
-              statusText = 'Gagal muat';
-            } else if (unavailable &&
-                (serverSlot == null || !serverSlot.available)) {
-              statusText = serverSlot?.reason.isNotEmpty == true
-                  ? serverSlot!.reason
-                  : 'Tidak tersedia';
-            } else if (unavailable) {
-              statusText = 'Tidak tersedia';
-            } else {
-              statusText = 'Tersedia';
-            }
-
-            return OutlinedButton(
-              onPressed: unavailable ? null : () => _selectTime(time),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: selected
-                    ? _pink
-                    : unavailable
-                    ? const Color(0xFFF2F2F2)
-                    : AppColors.white,
-                foregroundColor: selected
-                    ? AppColors.white
-                    : unavailable
-                    ? AppColors.gray
-                    : AppColors.black,
-                side: BorderSide(
-                  color: selected ? _pink : const Color(0xFFF0E5EA),
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _apiSlots.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisSpacing: 9,
+                  crossAxisSpacing: 9,
+                  childAspectRatio: columns == 2 ? 2.05 : 1.7,
                 ),
-                padding: const EdgeInsets.all(2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(9),
-                ),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    time,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
+                itemBuilder: (context, index) {
+                  final slot = _apiSlots[index];
+                  final time = slot.startTime.replaceAll(':', '.');
+                  final selected = _selectedTime == time;
+                  final unavailable = _isTimeUnavailable(time);
+                  final reason = slot.reason.trim();
+                  final status = slot.status.toLowerCase();
+
+                  final Color background;
+                  final Color border;
+                  final Color foreground;
+                  final String statusLabel;
+
+                  if (selected) {
+                    background = _pink;
+                    border = _pink;
+                    foreground = AppColors.white;
+                    statusLabel = 'Dipilih';
+                  } else if (!unavailable) {
+                    background = const Color(0xFFF0FDF4);
+                    border = const Color(0xFF86EFAC);
+                    foreground = const Color(0xFF166534);
+                    statusLabel = 'Available';
+                  } else if (status == 'confirmed') {
+                    background = const Color(0xFFDBEAFE);
+                    border = const Color(0xFF93C5FD);
+                    foreground = const Color(0xFF1D4ED8);
+                    statusLabel = 'Confirmed';
+                  } else if (status == 'pending') {
+                    background = const Color(0xFFFEF9C3);
+                    border = const Color(0xFFFACC15);
+                    foreground = const Color(0xFF854D0E);
+                    statusLabel = 'Pending';
+                  } else {
+                    background = const Color(0xFFE5E7EB);
+                    border = const Color(0xFFD1D5DB);
+                    foreground = const Color(0xFF4B5563);
+                    statusLabel = status == 'past' ? 'Lewat' : 'Blocked';
+                  }
+
+                  // Gunakan waktu selesai yang dihitung API sesuai paket.
+                  final range =
+                      '${slot.startTime} - ${slot.endTime}';
+
+                  return Tooltip(
+                    message: reason.isNotEmpty
+                        ? '$range\n$statusLabel: $reason'
+                        : '$range\n$statusLabel',
+                    child: OutlinedButton(
+                      onPressed:
+                      unavailable ? null : () => _selectTime(time),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: background,
+                        foregroundColor: foreground,
+                        disabledBackgroundColor: background,
+                        disabledForegroundColor: foreground,
+                        side: BorderSide(color: border),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 4,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            range,
+                            maxLines: 1,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            statusLabel,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                          if (status == 'blocked' && reason.isNotEmpty)
+                            Text(
+                              '🚧 $reason',
+                              maxLines: 1,
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 9),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-
-                  const SizedBox(height: 2),
-
-                  Text(
-                    statusText,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 9),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
+                  );
+                },
+              );
+            },
+          ),
 
         const SizedBox(height: 10),
-
         const Text(
-          'Slot diperiksa melalui Laravel API / MariaDB. '
-              'Ketersediaan bisa berubah sebelum booking disimpan.',
-          style: TextStyle(fontSize: 10, color: AppColors.gray, height: 1.4),
+          'Hijau: tersedia · Kuning: pending · Biru: confirmed · '
+              'Abu-abu: diblokir/tidak tersedia. '
+              'Jadwal dapat berubah sebelum booking disimpan.',
+          style: TextStyle(
+            fontSize: 10,
+            color: AppColors.gray,
+            height: 1.5,
+          ),
         ),
 
-        // Ambil ketersediaan terkini tanpa mengubah desain jadwal.
         if (_slotError != null || _apiSlots.isNotEmpty) ...[
           const SizedBox(height: 15),
           SizedBox(
@@ -960,7 +998,10 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
               ),
               child: const Text(
                 'Perbarui Jadwal',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ),
@@ -969,6 +1010,7 @@ class _BookingScheduleScreenState extends State<BookingScheduleScreen> {
     );
   }
 
+  // =========================================
   // =========================================
   // BARIS DETAIL BOOKING
   // =========================================

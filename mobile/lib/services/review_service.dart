@@ -30,7 +30,7 @@ class ReviewService {
         return const ReviewApiResult(success: false, message: 'Silakan login kembali.', statusCode: 401);
       }
       final response = await http.get(
-        Uri.parse('${ApiConfig.baseUrl}/api/reviews'),
+        Uri.parse(ApiConfig.reviews),
         headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
       ).timeout(_timeout);
       final decoded = jsonDecode(response.body);
@@ -67,7 +67,7 @@ class ReviewService {
         return const ReviewApiResult(success: false, message: 'Silakan login kembali.', statusCode: 401);
       }
       final response = await http.post(
-        Uri.parse('${ApiConfig.baseUrl}/api/reviews'),
+        Uri.parse(ApiConfig.reviews),
         headers: {
           'Accept': 'application/json',
           'Content-Type': 'application/json',

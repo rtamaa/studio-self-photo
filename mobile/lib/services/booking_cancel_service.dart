@@ -90,7 +90,7 @@ class BookingCancelService {
     }
 
     // Tidak menggunakan RegExp untuk validasi token.
-    // Laravel Sanctum akan memvalidasi Bearer Token.
+    // Laravel JWT memvalidasi Bearer Token melalui middleware auth:api.
     //
     // Jangan mencetak token pada log aplikasi.
 
